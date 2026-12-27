@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartCanvas from './EChartCanvas.vue'
 import { useChartTheme } from './useChartTheme'
+import { chartMotion, useReducedMotion } from './chartMotion'
 import { formatNumber, formatPercent } from '@/utils/analyticsFormat'
 
 interface FunnelStage {
@@ -19,12 +20,13 @@ const props = withDefaults(
 )
 
 const palette = useChartTheme()
+const reducedMotion = useReducedMotion()
 
 const option = computed<EChartsCoreOption>(() => {
   const p = palette.value
   const opens = props.stages[0]?.value ?? 0
   return {
-    animation: false,
+    ...chartMotion(reducedMotion.value, 'funnel'),
     color: [p.brand, p.success, p.info],
     tooltip: {
       trigger: 'item',
@@ -41,7 +43,9 @@ const option = computed<EChartsCoreOption>(() => {
     },
     series: [
       {
+        id: 'funnel',
         type: 'funnel',
+        animationType: 'expansion',
         left: '8%',
         right: '8%',
         top: 12,

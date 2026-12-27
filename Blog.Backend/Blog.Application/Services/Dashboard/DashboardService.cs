@@ -289,41 +289,27 @@ namespace Blog.Application.Services.Dashboard
             var seoTags = await _tagQuery.GetForSeoAsync(ct);
             var seoCollections = await _collectionQuery.GetAllAsync(includeUnpublished: false, cancellationToken: ct);
 
-            var posts = data.PublishedPosts;
-            var categories = data.Categories;
-            var tags = data.Tags;
-            var collections = data.Collections;
-
-            var missingSlug = posts.Where(p => string.IsNullOrWhiteSpace(p.Slug)).ToList();
-            var missingSeoTitle = posts.Where(p => string.IsNullOrWhiteSpace(p.SeoTitle)).ToList();
-            var missingMetaDescription = posts.Where(p => string.IsNullOrWhiteSpace(p.MetaDescription)).ToList();
-            var missingOgImage = posts.Where(p => string.IsNullOrWhiteSpace(p.OgImage)).ToList();
-
             var postAudit = new SeoPostAuditDto(
-                posts.Count,
-                missingSlug.Count,
-                missingSlug.Take(ListLimit).Select(ToIssue).ToList(),
-                missingSeoTitle.Count,
-                missingSeoTitle.Take(ListLimit).Select(ToIssue).ToList(),
-                missingMetaDescription.Count,
-                missingMetaDescription.Take(ListLimit).Select(ToIssue).ToList(),
-                missingOgImage.Count,
-                missingOgImage.Take(ListLimit).Select(ToIssue).ToList());
-
-            var categoriesMissingSlug = categories.Where(c => string.IsNullOrWhiteSpace(c.Slug)).ToList();
-            var tagsMissingSlug = tags.Where(t => string.IsNullOrWhiteSpace(t.Slug)).ToList();
-            var collectionsMissingSlug = collections.Where(c => string.IsNullOrWhiteSpace(c.Slug)).ToList();
+                data.Posts.PublishedCount,
+                data.Posts.FallbackSlugCount,
+                data.Posts.FallbackSlug.Select(ToIssue).ToList(),
+                data.Posts.MissingSeoTitleCount,
+                data.Posts.MissingSeoTitle.Select(ToIssue).ToList(),
+                data.Posts.MissingMetaDescriptionCount,
+                data.Posts.MissingMetaDescription.Select(ToIssue).ToList(),
+                data.Posts.MissingOgImageCount,
+                data.Posts.MissingOgImage.Select(ToIssue).ToList());
 
             var slugAudit = new SeoSlugAuditDto(
-                categories.Count,
-                categoriesMissingSlug.Count,
-                categoriesMissingSlug.Take(ListLimit).Select(c => ToSlugIssue(c.Id, c.Name, c.Slug)).ToList(),
-                tags.Count,
-                tagsMissingSlug.Count,
-                tagsMissingSlug.Take(ListLimit).Select(t => ToSlugIssue(t.Id, t.Name, t.Slug)).ToList(),
-                collections.Count,
-                collectionsMissingSlug.Count,
-                collectionsMissingSlug.Take(ListLimit).Select(c => ToSlugIssue(c.Id, c.Name, c.Slug)).ToList());
+                data.Taxonomies.CategoryCount,
+                data.Taxonomies.CategoriesFallbackSlug,
+                data.Taxonomies.CategoriesFallbackSlugList.Select(ToSlugIssue).ToList(),
+                data.Taxonomies.TagCount,
+                data.Taxonomies.TagsFallbackSlug,
+                data.Taxonomies.TagsFallbackSlugList.Select(ToSlugIssue).ToList(),
+                data.Taxonomies.CollectionCount,
+                data.Taxonomies.CollectionsMissingSlug,
+                data.Taxonomies.CollectionsMissingSlugList.Select(ToSlugIssue).ToList());
 
             var collectionUrlCount = seoCollections.Count(c => !string.IsNullOrWhiteSpace(c.Slug));
             var categoryUrlCount = seoCategories.Count(c => !string.IsNullOrWhiteSpace(c.Slug));
@@ -376,8 +362,8 @@ namespace Blog.Application.Services.Dashboard
         private static SeoIssuePostDto ToIssue(SeoPostAuditRow row) =>
             new(row.Id, row.Title, row.Slug, row.PublishedAt);
 
-        private static SeoSlugIssueDto ToSlugIssue(Guid id, string name, string slug) =>
-            new(id, name, slug);
+        private static SeoSlugIssueDto ToSlugIssue(SeoEntityRow row) =>
+            new(row.Id, row.Name, row.Slug);
 
         // ------------------------------------------------------------------ ops
 

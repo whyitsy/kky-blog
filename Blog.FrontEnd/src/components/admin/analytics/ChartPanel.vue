@@ -109,33 +109,38 @@ const showEmpty = computed(() => !showSkeleton.value && !showErrorOnly.value && 
       </div>
     </header>
 
-    <div v-if="showErrorOnly" class="chart-panel-state">
-      <ChartEmptyState icon="⚠️" title="加载失败" :text="error" />
-      <button type="button" class="btn btn-ghost btn-sm" @click="emit('retry')">重试</button>
-    </div>
-
-    <div v-else-if="showSkeleton" class="chart-panel-skeleton" aria-hidden="true">
-      <span class="chart-skeleton-line shimmer" />
-      <span class="chart-skeleton-block shimmer" />
-    </div>
-
-    <div v-else-if="showEmpty" class="chart-panel-state">
-      <ChartEmptyState :icon="emptyIcon" :title="emptyTitle" :text="emptyText" />
-    </div>
-
-    <template v-else>
-      <div v-if="error" class="chart-panel-error" role="alert">
-        <span class="chart-panel-error-text">{{ error }}</span>
+    <Transition name="panel-state" mode="out-in">
+      <div v-if="showErrorOnly" key="error" class="chart-panel-state">
+        <ChartEmptyState icon="⚠️" title="加载失败" :text="error" />
         <button type="button" class="btn btn-ghost btn-sm" @click="emit('retry')">重试</button>
       </div>
 
-      <div v-if="view === 'table' && canTable" class="chart-panel-table">
-        <slot name="table" />
+      <div v-else-if="showSkeleton" key="skeleton" class="chart-panel-skeleton" aria-hidden="true">
+        <span class="chart-skeleton-line shimmer" />
+        <span class="chart-skeleton-block shimmer" />
       </div>
-      <div v-else class="chart-panel-body">
-        <slot />
+
+      <div v-else-if="showEmpty" key="empty" class="chart-panel-state">
+        <ChartEmptyState :icon="emptyIcon" :title="emptyTitle" :text="emptyText" />
       </div>
-    </template>
+
+      <div v-else key="content" class="chart-panel-content">
+        <div v-if="error" class="chart-panel-error" role="alert">
+          <span class="chart-panel-error-text">{{ error }}</span>
+          <button type="button" class="btn btn-ghost btn-sm" @click="emit('retry')">重试</button>
+        </div>
+
+        <!-- 图表/表格切换：淡入 + 轻微位移；切回图表时重新挂载 ECharts 并重新测量尺寸 -->
+        <Transition name="panel-swap" mode="out-in">
+          <div v-if="view === 'table' && canTable" key="table" class="chart-panel-table">
+            <slot name="table" />
+          </div>
+          <div v-else key="chart" class="chart-panel-body">
+            <slot />
+          </div>
+        </Transition>
+      </div>
+    </Transition>
   </section>
 </template>
 
@@ -302,5 +307,51 @@ const showEmpty = computed(() => !showSkeleton.value && !showErrorOnly.value && 
 
 .chart-panel-table {
   overflow-x: auto;
+}
+
+.chart-panel-content {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  min-width: 0;
+}
+
+/* 骨架/空态/错误态/内容之间，以及图表与表格之间：只动 opacity + 轻微位移，避免布局抖动 */
+.panel-state-enter-active,
+.panel-swap-enter-active {
+  transition:
+    opacity 240ms ease,
+    transform 240ms var(--ease-out-expo);
+}
+.panel-state-leave-active,
+.panel-swap-leave-active {
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+.panel-state-enter-from,
+.panel-swap-enter-from {
+  opacity: 0;
+  transform: translateY(6px);
+}
+.panel-state-leave-to,
+.panel-swap-leave-to {
+  opacity: 0;
+  transform: translateY(-4px);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .panel-state-enter-active,
+  .panel-state-leave-active,
+  .panel-swap-enter-active,
+  .panel-swap-leave-active {
+    transition: none;
+  }
+  .panel-state-enter-from,
+  .panel-state-leave-to,
+  .panel-swap-enter-from,
+  .panel-swap-leave-to {
+    transform: none;
+  }
 }
 </style>

@@ -396,8 +396,9 @@ export interface SeoSlugIssueDto {
 
 export interface SeoPostAuditDto {
   publishedCount: number
-  missingSlugCount: number
-  missingSlug: SeoIssuePostDto[]
+  /** 仍为 fallback 占位形态（post-{12位hex}）的已发布文章数；不是「缺 slug」 */
+  fallbackSlugCount: number
+  fallbackSlug: SeoIssuePostDto[]
   missingSeoTitleCount: number
   missingSeoTitle: SeoIssuePostDto[]
   missingMetaDescriptionCount: number
@@ -408,12 +409,15 @@ export interface SeoPostAuditDto {
 
 export interface SeoSlugAuditDto {
   categoryCount: number
-  categoriesMissingSlug: number
-  categoriesMissingSlugList: SeoSlugIssueDto[]
+  /** 分类仍为 category-{12位hex} 占位 slug 的数量/列表 */
+  categoriesFallbackSlug: number
+  categoriesFallbackSlugList: SeoSlugIssueDto[]
   tagCount: number
-  tagsMissingSlug: number
-  tagsMissingSlugList: SeoSlugIssueDto[]
+  /** 标签仍为 tag-{12位hex} 占位 slug 的数量/列表 */
+  tagsFallbackSlug: number
+  tagsFallbackSlugList: SeoSlugIssueDto[]
   collectionCount: number
+  /** 专栏没有自动 fallback，仍按 slug 缺失检查（正常为 0） */
   collectionsMissingSlug: number
   collectionsMissingSlugList: SeoSlugIssueDto[]
 }

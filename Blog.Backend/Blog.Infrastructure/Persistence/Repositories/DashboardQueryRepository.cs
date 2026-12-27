@@ -1,3 +1,5 @@
+using System.Text.RegularExpressions;
+using Blog.Application.Common;
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Dashboard;
 using Blog.Domain.Entities;
@@ -10,7 +12,8 @@ namespace Blog.Infrastructure.Persistence.Repositories
     ///
     /// <para>只读、无原生 SQL：所有过滤/排序由 EF 参数化完成，不存在拼接注入；
     /// 软删除由全局查询过滤器统一排除。数据量按个人博客量级设计（发布节奏只加载近 24 个月
-    /// 已发布时间，其余列表由数据库聚合/截断）。</para>
+    /// 已发布时间，其余列表由数据库聚合/截断）。占位 slug 的精确判定由
+    /// <see cref="SlugRules.FallbackRegexPattern"/> 生成正则、Npgsql 翻译为 PostgreSQL <c>~</c> 在库内完成。</para>
     /// </summary>
     public class DashboardQueryRepository : IDashboardQueryRepository
     {
@@ -197,41 +200,110 @@ namespace Blog.Infrastructure.Persistence.Repositories
 
         public async Task<DashboardSeoData> GetSeoAsync(CancellationToken cancellationToken = default)
         {
-            var publishedPosts = await _context.Posts.AsNoTracking()
-                .Where(p => p.PublishedAt != null)
-                .OrderByDescending(p => p.PublishedAt)
-                .ThenBy(p => p.Id)
-                .Select(p => new SeoPostAuditRow(
-                    p.Id,
-                    p.Title,
-                    p.Slug,
-                    p.SeoTitle,
-                    p.MetaDescription,
-                    p.OgImage,
-                    p.PublishedAt))
+            const int listLimit = DashboardService.ListLimit;
+
+            var published = _context.Posts.AsNoTracking().Where(p => p.PublishedAt != null);
+            var publishedCount = await published.CountAsync(cancellationToken);
+
+            // 占位 slug：先按 SlugRules 的归一化（Trim + 小写）再在库内用精确正则匹配：
+            // post-{12 位小写 hex}，可带 -数字 唯一化后缀；与 SlugRules.IsFallback 等价，
+            // 不会把人工 slug（如 post-guide）误判为占位。
+            var fallbackPattern = SlugRules.FallbackRegexPattern(SlugRules.PostFallbackPrefix);
+            var fallbackQuery = published.Where(p =>
+                Regex.IsMatch(p.Slug.Trim().ToLower(), fallbackPattern));
+            var fallbackSlugCount = await fallbackQuery.CountAsync(cancellationToken);
+            var fallbackSlug = await OrderIssues(fallbackQuery)
+                .Take(listLimit)
+                .Select(ToAuditRow)
                 .ToListAsync(cancellationToken);
 
-            var categories = await _context.Categories.AsNoTracking()
+            var missingSeoTitleQuery = published.Where(p => p.SeoTitle == null || p.SeoTitle.Trim() == "");
+            var missingSeoTitleCount = await missingSeoTitleQuery.CountAsync(cancellationToken);
+            var missingSeoTitle = await OrderIssues(missingSeoTitleQuery)
+                .Take(listLimit)
+                .Select(ToAuditRow)
+                .ToListAsync(cancellationToken);
+
+            var missingMetaDescriptionQuery = published.Where(p => p.MetaDescription == null || p.MetaDescription.Trim() == "");
+            var missingMetaDescriptionCount = await missingMetaDescriptionQuery.CountAsync(cancellationToken);
+            var missingMetaDescription = await OrderIssues(missingMetaDescriptionQuery)
+                .Take(listLimit)
+                .Select(ToAuditRow)
+                .ToListAsync(cancellationToken);
+
+            var missingOgImageQuery = published.Where(p => p.OgImage == null || p.OgImage.Trim() == "");
+            var missingOgImageCount = await missingOgImageQuery.CountAsync(cancellationToken);
+            var missingOgImage = await OrderIssues(missingOgImageQuery)
+                .Take(listLimit)
+                .Select(ToAuditRow)
+                .ToListAsync(cancellationToken);
+
+            var posts = new SeoPostAuditData(
+                publishedCount,
+                fallbackSlugCount,
+                fallbackSlug,
+                missingSeoTitleCount,
+                missingSeoTitle,
+                missingMetaDescriptionCount,
+                missingMetaDescription,
+                missingOgImageCount,
+                missingOgImage);
+
+            var categoryQuery = _context.Categories.AsNoTracking();
+            var categoryFallbackPattern = SlugRules.FallbackRegexPattern(SlugRules.CategoryFallbackPrefix);
+            var categoryFallbackQuery = categoryQuery.Where(c =>
+                Regex.IsMatch(c.Slug.Trim().ToLower(), categoryFallbackPattern));
+            var categoryFallbackCount = await categoryFallbackQuery.CountAsync(cancellationToken);
+            var categoryFallbackList = await categoryFallbackQuery
                 .OrderBy(c => c.Name)
                 .ThenBy(c => c.Id)
+                .Take(listLimit)
                 .Select(c => new SeoEntityRow(c.Id, c.Name, c.Slug))
                 .ToListAsync(cancellationToken);
 
-            var tags = await _context.Tags.AsNoTracking()
+            var tagQuery = _context.Tags.AsNoTracking();
+            var tagFallbackPattern = SlugRules.FallbackRegexPattern(SlugRules.TagFallbackPrefix);
+            var tagFallbackQuery = tagQuery.Where(t =>
+                Regex.IsMatch(t.Slug.Trim().ToLower(), tagFallbackPattern));
+            var tagFallbackCount = await tagFallbackQuery.CountAsync(cancellationToken);
+            var tagFallbackList = await tagFallbackQuery
                 .OrderBy(t => t.Name)
                 .ThenBy(t => t.Id)
+                .Take(listLimit)
                 .Select(t => new SeoEntityRow(t.Id, t.Name, t.Slug))
                 .ToListAsync(cancellationToken);
 
-            var collections = await _context.Collections.AsNoTracking()
+            // 专栏没有自动 fallback；仍按「slug 为空」检查（数据库 NOT NULL，正常为 0）
+            var collectionQuery = _context.Collections.AsNoTracking();
+            var collectionsMissingSlugQuery = collectionQuery.Where(c => c.Slug == null || c.Slug.Trim() == "");
+            var collectionsMissingSlugCount = await collectionsMissingSlugQuery.CountAsync(cancellationToken);
+            var collectionsMissingSlugList = await collectionsMissingSlugQuery
                 .OrderBy(c => c.SortOrder)
                 .ThenBy(c => c.Title)
                 .ThenBy(c => c.Id)
+                .Take(listLimit)
                 .Select(c => new SeoEntityRow(c.Id, c.Title, c.Slug))
                 .ToListAsync(cancellationToken);
 
-            return new DashboardSeoData(publishedPosts, categories, tags, collections);
+            var taxonomies = new SeoSlugAuditData(
+                await categoryQuery.CountAsync(cancellationToken),
+                categoryFallbackCount,
+                categoryFallbackList,
+                await tagQuery.CountAsync(cancellationToken),
+                tagFallbackCount,
+                tagFallbackList,
+                await collectionQuery.CountAsync(cancellationToken),
+                collectionsMissingSlugCount,
+                collectionsMissingSlugList);
+
+            return new DashboardSeoData(posts, taxonomies);
         }
+
+        private static IQueryable<Post> OrderIssues(IQueryable<Post> query) =>
+            query.OrderByDescending(p => p.PublishedAt).ThenBy(p => p.Id);
+
+        private static System.Linq.Expressions.Expression<Func<Post, SeoPostAuditRow>> ToAuditRow =>
+            p => new SeoPostAuditRow(p.Id, p.Title, p.Slug, p.PublishedAt);
 
         // ------------------------------------------------------------------ ops
 
