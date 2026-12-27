@@ -1,5 +1,5 @@
 # ============================================================================
-# 本地「生产形态」整栈编排：Nginx + Kestrel + PostgreSQL(zhparser) + Redis
+# 本地「生产形态」整栈编排：Nginx + SSR(Node) + Kestrel + PostgreSQL(zhparser) + Redis
 #
 # 用法（在仓库根目录）：
 #   cp .env.example .env      # 然后按注释填好密钥
@@ -168,6 +168,57 @@ services:
 
     restart: unless-stopped
 
+  # ────────────────────────────────────────────────────────── 公开页 SSR（Vite SSR / Node 24）
+  # 只渲染公开页；后台/登录/作者区仍由 Nginx 提供 SPA。
+  # 不发布端口到宿主机：仅 Compose 内网，由 nginx 反代 http://ssr:3000。
+  ssr:
+    build:
+      context: .
+      dockerfile: deploy/ssr.Dockerfile
+    image: blog-ssr:local
+
+    depends_on:
+      # SSR 首屏要调用 WebApi 的只读公开 API；等后端健康后再启动
+      webapi:
+        condition: service_healthy
+
+    environment:
+      # 本地整栈默认开发模式：允许 SITE_PUBLIC_BASE_URL=http://localhost:8080；
+      # 生产由 docker-compose.prod.yml 覆盖为 production 并强制校验 https 规范域名。
+      NODE_ENV: ${SSR_NODE_ENV:-development}
+      HOST: 0.0.0.0
+      PORT: "3000"
+      # 容器内直连 WebApi（不经过 Nginx，避免外部转发头）；只调用只读公开接口
+      SSR_API_BASE: http://webapi:8080
+      # 与 WebApi 的 Site__PublicBaseUrl 同值；生产在 docker-compose.prod.yml 中强制必填
+      SITE_PUBLIC_BASE_URL: ${SITE_PUBLIC_BASE_URL:-http://localhost:8080}
+      # 可选内部服务令牌：有值时 SSR→WebApi 携带 X-SSR-Internal-Token（WebApi 侧支持后生效）
+      SSR_INTERNAL_TOKEN: ${SSR_INTERNAL_TOKEN:-}
+      # SSR 内部调 API 超时（毫秒）与整页渲染超时（毫秒）
+      SSR_API_TIMEOUT_MS: "${SSR_API_TIMEOUT_MS:-5000}"
+      SSR_RENDER_TIMEOUT_MS: "${SSR_RENDER_TIMEOUT_MS:-15000}"
+
+    # 先给 256 MB 上限（A12）；Node 侧 --max-old-space-size=160 在镜像里配置
+    deploy:
+      resources:
+        limits:
+          memory: 256m
+
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 10s
+
+    restart: unless-stopped
+
   # ────────────────────────────────────────────────────────── Nginx 网关
   nginx:
     build:
@@ -178,6 +229,9 @@ services:
     depends_on:
       webapi:
         # 等后端 /health 通过再起来，避免网关先于后端接收请求
+        condition: service_healthy
+      ssr:
+        # 公开页由 SSR 反代；等 SSR 健康检查通过再启动网关，避免首屏 502
         condition: service_healthy
 
     ports:

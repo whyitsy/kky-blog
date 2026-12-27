@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
+import { siteYearOf } from '@/utils/date'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
 import SiteLogo from '@/ui/components/SiteLogo.vue'
 import SiteFiling from '@/ui/components/SiteFiling.vue'
@@ -19,8 +21,9 @@ const props = withDefaults(
 )
 
 const site = useSiteStore()
+const runtime = useRuntimeStore()
 
-const year = new Date().getFullYear()
+const year = siteYearOf(runtime.nowIso) ?? new Date().getFullYear()
 
 const statsItems = computed(() => {
   const s = site.stats

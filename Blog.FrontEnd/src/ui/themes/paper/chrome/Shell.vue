@@ -10,6 +10,8 @@ import {
 } from '@/ui/contracts/nav'
 import { useSearchStore } from '@/stores/app'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
+import { siteYearOf } from '@/utils/date'
 import { pad2 } from '../format'
 
 /**
@@ -23,8 +25,9 @@ import { pad2 } from '../format'
 const route = useRoute()
 const site = useSiteStore()
 const search = useSearchStore()
+const runtime = useRuntimeStore()
 
-const year = new Date().getFullYear()
+const year = siteYearOf(runtime.nowIso) ?? new Date().getFullYear()
 // 与 aurora 一致：「管理」入口对所有访客展示，登录状态由路由守卫处理
 const navItems = PUBLIC_NAV_ITEMS
 

@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { PostListItemDto } from '@/types'
 import { categoryPath, postPath } from '@/utils/seo'
+import { formatSiteDate } from '@/utils/date'
 
 /** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/阅读 + 标签。
  *
@@ -13,11 +14,7 @@ const props = defineProps<{ post: PostListItemDto }>()
 
 const publishDate = computed(() => {
   if (!props.post.publishedAt) return '未发布'
-  return new Date(props.post.publishedAt).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  })
+  return formatSiteDate(props.post.publishedAt)
 })
 </script>
 

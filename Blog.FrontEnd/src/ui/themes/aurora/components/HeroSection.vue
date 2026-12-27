@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
 
 /**
@@ -19,6 +20,7 @@ import { DEFAULT_SITE_NAME } from '@/utils/site'
  * 首屏留给站点名与一句话介绍，视野更干净。
  */
 const site = useSiteStore()
+const runtime = useRuntimeStore()
 
 const subtitles = computed(() => site.config?.heroSubtitles ?? [])
 const backgrounds = computed(() => site.config?.heroBackgrounds ?? [])
@@ -29,7 +31,9 @@ const backgrounds = computed(() => site.config?.heroBackgrounds ?? [])
  *   · 用 watch + immediate 而不是 onMounted —— 站点配置是异步拉的，
  *     HeroSection 挂载时 config 往往还是 null，写死在 mounted 里会永远选不到图。
  *   · 只在「当前这张不在新列表里」时才重新抽 —— 否则 site.refreshAll() 之类的
- *     刷新会把访客正在看的背景换掉。
+ *     刷新会把访客正在看的背景换掉；
+ *   · 选择用 SSR 请求级随机种子（runtime.visualSeed）做确定性映射，保证服务端渲染与
+ *     客户端 hydration 选中同一张图（否则 Math.random 会造成 hydration mismatch）。
  */
 const pickedBackground = ref('')
 
@@ -41,7 +45,9 @@ watch(
       return
     }
     if (!list.includes(pickedBackground.value)) {
-      pickedBackground.value = list[Math.floor(Math.random() * list.length)]
+      // 用 SSR 注入的视觉种子做确定性选择：服务端与客户端 hydration 选中同一张图（无 mismatch）
+      const seed = Math.abs(Math.floor(runtime.visualSeed)) || 0
+      pickedBackground.value = list[seed % list.length] ?? ''
     }
   },
   { immediate: true },

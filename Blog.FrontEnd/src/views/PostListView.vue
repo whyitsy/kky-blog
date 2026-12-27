@@ -1,7 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { getPosts, searchPosts } from '@/api/posts'
+import { computed, onBeforeUnmount } from 'vue'
 import { postListPath } from '@/utils/seo'
 import {
   clearUrlSearchContext,
@@ -11,27 +9,43 @@ import {
   trackSearchSubmit,
 } from '@/utils/analytics'
 import type { PageReadyContext } from '@/utils/analytics'
-import type { PagedResult, PostListItemDto } from '@/types'
 import { useThemePage, type PostListPageModel } from '@/ui'
+import { normalizeKeywordQuery } from '@/ssr/routeKeys'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { PostListRouteData } from '@/ssr/types'
 
 /**
- * 文章列表 / 搜索结果数据控制器：只按 `keyword` 与 `page` 拉数据。
+ * 文章列表 / 搜索结果数据控制器：只按 `keyword` 与 `page` 读预取数据。
  *
- * 分类/标签筛选已迁移到各自的规范页（`/categories/{slug}`、`/tags/{slug}`），
- * 旧 `?categoryId=` / `?tagId=` 不再作为公开入口读取（按裁定不做 301、不维护）。
- * 搜索 `?keyword=` 保留，分页 `?page=N` 保留。
+ * 分类/标签筛选已迁移到各自的规范页；旧 `?categoryId=` / `?tagId=` 由路由守卫按 404 处理。
+ * SSR 渲染阶段不执行任何埋点；浏览器 hydrate 后由本视图在数据就绪时上报一次 page_view，
+ * 搜索结果另按同一个 searchId 上报一次 search_submit 并登记结果位次。
  */
-const route = useRoute()
-
-/** 当前主题提供的文章列表页组件 */
 const page = useThemePage('post-list')
+const { route, entry, key, data, loading } = usePageData<PostListRouteData>()
 
-const result = ref<PagedResult<PostListItemDto> | null>(null)
-const loading = ref(true)
+const keyword = computed(() => normalizeKeywordQuery(route.query.keyword))
+
+const headerTitle = computed(() => {
+  if (keyword.value) return `搜索「${keyword.value}」`
+  return '文章列表'
+})
+
+const subtitle = computed(() => {
+  if (!data.value) return ''
+  return `共 ${data.value.result.total} 篇文章`
+})
+
+const result = computed(() => data.value?.result ?? null)
+
+function pageLink(nextPage: number) {
+  return postListPath({ keyword: keyword.value || undefined, page: nextPage })
+}
 
 /**
- * URL 搜索（`/posts?keyword=`）的搜索意图。
- * 同一关键词翻页复用 searchId，只上报一次 search_submit；关键词变化才算新的搜索意图。
+ * URL 搜索（`/posts?keyword=`）的搜索意图：同一关键词翻页复用 searchId，只上报一次
+ * search_submit；关键词变化才算新的搜索意图。只在客户端 mounted 之后运行。
  */
 interface UrlSearchIntent {
   searchId: string
@@ -42,27 +56,21 @@ interface UrlSearchIntent {
 }
 
 let activeSearch: UrlSearchIntent | null = null
-/** 请求序号：watcher 重入/路由复用只认最后一次请求，避免重复上报 search_submit */
-let loadSeq = 0
-let disposed = false
-
-const keyword = computed(() => String(route.query.keyword ?? '').trim())
-const pageNumber = computed(() => Math.max(1, Number(route.query.page) || 1))
-
-const headerTitle = computed(() => {
-  if (keyword.value) return `搜索「${keyword.value}」`
-  return '文章列表'
-})
 
 function pageTarget(kw: string, searchId: string | null): PageReadyContext {
   if (kw) return { routeName: 'post-list', targetType: 'search', searchId }
   return { routeName: 'post-list', targetType: 'list' }
 }
 
-async function load() {
-  const seq = ++loadSeq
+function reportPageReady() {
+  if (entry.value?.status !== 'ok' || !data.value) {
+    clearUrlSearchContext()
+    activeSearch = null
+    return
+  }
+
   const kw = keyword.value
-  const page = pageNumber.value
+  const res = data.value.result
 
   let search = activeSearch
   if (kw) {
@@ -83,84 +91,52 @@ async function load() {
     clearUrlSearchContext()
   }
 
-  loading.value = true
-  try {
-    const res = kw
-      ? await searchPosts(kw, page, 12)
-      : await getPosts({
-          page,
-          pageSize: 12,
-        })
-    if (seq !== loadSeq || disposed) return
-    result.value = res
-
-    if (search && activeSearch === search) {
-      const intent = search
-      // 页面数据就绪先发 page_view（带 searchId），再上报一次 search_submit 并登记结果位次
-      trackPageReady(pageTarget(kw, intent.searchId))
-      intent.resultCount = res.total
-      intent.positions = {}
-      res.items.forEach((item, index) => {
-        intent.positions[item.id] = (res.page - 1) * res.pageSize + index + 1
-      })
-      setUrlSearchContext({
+  if (search && activeSearch === search) {
+    const intent = search
+    // 页面数据就绪先发 page_view（带 searchId），再上报一次 search_submit 并登记结果位次
+    trackPageReady(pageTarget(kw, intent.searchId))
+    intent.resultCount = res.total
+    intent.positions = {}
+    res.items.forEach((item, index) => {
+      intent.positions[item.id] = (res.page - 1) * res.pageSize + index + 1
+    })
+    setUrlSearchContext({
+      searchId: intent.searchId,
+      query: kw,
+      resultCount: res.total,
+      keyword: kw,
+      positions: intent.positions,
+      path: route.path,
+      routeName: 'post-list',
+    })
+    if (!intent.submitted) {
+      trackSearchSubmit({
         searchId: intent.searchId,
         query: kw,
         resultCount: res.total,
-        keyword: kw,
-        positions: intent.positions,
-        path: route.path,
-        routeName: 'post-list',
+        source: 'url-query',
       })
-      if (!intent.submitted) {
-        trackSearchSubmit({
-          searchId: intent.searchId,
-          query: kw,
-          resultCount: res.total,
-          source: 'url-query',
-        })
-        intent.submitted = true
-      }
-    } else {
-      trackPageReady(pageTarget(kw, null))
+      intent.submitted = true
     }
-  } catch {
-    if (seq !== loadSeq || disposed) return
-    result.value = null
-    clearUrlSearchContext()
+  } else {
     trackPageReady(pageTarget(kw, null))
-  } finally {
-    if (seq === loadSeq) loading.value = false
   }
 }
 
-/** 第 N 页链接：保留搜索关键词，分页只带 page */
-function pageLink(nextPage: number) {
-  return postListPath({ keyword: keyword.value || undefined, page: nextPage })
-}
+useClientReadyEffect(reportPageReady, () => [key.value, entry.value?.status])
+
+onBeforeUnmount(() => {
+  activeSearch = null
+  clearUrlSearchContext()
+})
 
 const model = computed<PostListPageModel>(() => ({
   result: result.value,
   loading: loading.value,
   title: headerTitle.value,
-  subtitle: result.value ? `共 ${result.value.total} 篇文章` : '',
+  subtitle: subtitle.value,
   pageLink,
 }))
-
-watch([keyword, pageNumber], () => {
-  void load()
-})
-
-onMounted(() => {
-  void load()
-})
-
-onBeforeUnmount(() => {
-  disposed = true
-  loadSeq++
-  activeSearch = null
-  clearUrlSearchContext()
-})
 </script>
 
 <template>

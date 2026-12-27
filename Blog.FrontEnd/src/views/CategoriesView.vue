@@ -1,38 +1,21 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getCategories } from '@/api/categories'
+import { computed } from 'vue'
 import { categoryPath } from '@/utils/seo'
 import { trackPageReady } from '@/utils/analytics'
-import type { CategoryDto } from '@/types'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { CategoriesRouteData } from '@/ssr/types'
 
 /**
- * 分类墙数据控制器：拉分类，归一化成 taxonomy 页面模型（kind='category'）。
- * 视觉由主题的 taxonomy 页面组件统一渲染（标签/分类共用同一个页面组件）。
+ * 分类墙数据控制器：数据由路由守卫预取（SSR 渲染前已就绪），
+ * 归一化成 taxonomy 页面模型（kind='category'）。
  */
 const page = useThemePage('taxonomy')
+const { entry, key, data, loading } = usePageData<CategoriesRouteData>()
 
-const categories = ref<CategoryDto[]>([])
-const loading = ref(true)
-let disposed = false
+const categories = computed(() => data.value?.categories ?? [])
 
-onMounted(async () => {
-  try {
-    categories.value = await getCategories()
-  } catch (e) {
-    // 加载失败按「空列表」呈现 —— 理由与写法同 TagsView（那里有完整说明）：
-    // 只写 try/finally 会让 rejection 无人接收，冒出 Uncaught (in promise)。
-    categories.value = []
-    console.error('[categories] 加载分类列表失败：', e)
-  } finally {
-    loading.value = false
-    if (!disposed) trackPageReady({ routeName: 'categories', targetType: 'category' })
-  }
-})
-
-onBeforeUnmount(() => {
-  disposed = true
-})
 const model = computed<TaxonomyPageModel>(() => ({
   kind: 'category',
   eyebrow: `CATEGORIES · 共 ${categories.value.length} 个分类`,
@@ -46,6 +29,15 @@ const model = computed<TaxonomyPageModel>(() => ({
   })),
   loading: loading.value,
 }))
+
+useClientReadyEffect(
+  () => {
+    if (entry.value?.status === 'ok') {
+      trackPageReady({ routeName: 'categories', targetType: 'category' })
+    }
+  },
+  () => [key.value, entry.value?.status],
+)
 </script>
 
 <template>

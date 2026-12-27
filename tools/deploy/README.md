@@ -3,7 +3,7 @@
 一个入口，五个命令。本地 `build`，服务器 `init` / `update` / `https` / `status`。
 
 ```
-本地（仓库根目录）      deploy.sh build [webapi|nginx|all]
+本地（仓库根目录）      deploy.sh build [webapi|nginx|ssr|all]
 服务器（/opt/blog）     deploy.sh init <镜像包.tar.gz> <域名> [邮箱]
                        deploy.sh update <完整 commit sha> [--check]
                        deploy.sh https <域名> [邮箱]
@@ -11,7 +11,8 @@
 ```
 
 镜像契约：**tag 就是 commit sha**（不可变，永不使用 `:latest` 部署）。
-`ghcr.io/<owner>/<repo>-webapi:<sha>`、`ghcr.io/<owner>/<repo>-nginx:<sha>`。
+`ghcr.io/<owner>/<repo>-webapi:<sha>`、`ghcr.io/<owner>/<repo>-nginx:<sha>`、
+`ghcr.io/<owner>/<repo>-ssr:<sha>`（公开页 SSR Node 服务）。
 
 ---
 
@@ -24,7 +25,7 @@
                      合并进 main（只到 ② 为止，★ 不部署）
                                 ▼
 ② CI 发布镜像（publish 作业：三个检查作业全绿之后才跑）
-   构建 webapi + nginx ──► 推 GHCR
+   构建 webapi + nginx + ssr ──► 推 GHCR
    tag = <commit-sha>（不可变），另加人读的 v0.0.0-main.<短sha>
    ★ 推 v* 版本 tag 时额外移动 :latest，并继续往下走 ③
    （main 的运行可被新推送取消，所以它只是"尽力而为"的镜像；要确定的镜像就发版）
@@ -41,20 +42,20 @@
                                 ▼
 ④ 服务器更新（几 MB，只拉变化的层）
    deploy.sh update <sha>
-     ├─ 从 GHCR 拉这两个镜像
-     ├─ 写 .env 的 WEBAPI_IMAGE / NGINX_IMAGE
-     ├─ docker compose up -d webapi nginx
+     ├─ 从 GHCR 拉三个镜像（webapi / nginx / ssr）
+     ├─ 写 .env 的 WEBAPI_IMAGE / NGINX_IMAGE / SSR_IMAGE
+     ├─ docker compose up -d webapi ssr nginx
      ├─ restart nginx        ← 否则 502（见 §7）
-     └─ 校验 /health 与"容器真的在跑这个镜像"
+     └─ 校验 /health、SSR /healthz（容器内）与"容器真的在跑这个镜像"
 
 ⑤ 首次部署（一次性，走 ④ 之外的本地打包路径）
-   本地   deploy.sh build all            →  dist-images/blog-images-<时间戳>.tar.gz
+   本地   deploy.sh build all            →  dist-images/blog-images-<时间戳>.tar.gz（含 webapi / nginx / ssr）
    scp    tar.gz + docker-compose.yml + docker-compose.prod.yml → /opt/blog
           tools/deploy/deploy.sh → /opt/blog/tools/deploy/   ← ⚠️ 路径不能变，CI 就在那里找它
    服务器 deploy.sh init <包> <域名>
      ├─ swap（2G 机器必须，自动建 + 写 fstab）
-     ├─ 生成 .env（密钥在服务器现生成）
-     ├─ docker load → compose up -d → 等 /health
+     ├─ 生成 .env（密钥在服务器现生成，含 SSR_INTERNAL_TOKEN）
+     ├─ docker load → compose up -d → 等 /health 与 SSR /healthz（容器内）
      └─ 装 Caddy + 写 Caddyfile + reload → HTTPS 生效
 ```
 
@@ -127,12 +128,12 @@ bash tools/deploy/deploy.sh update <上一个 sha>
 ⚠️ **只回滚应用，不回滚数据库结构。** 应用启动时会自动跑 EF 迁移，而旧镜像不会把表结构改回去。
 本项目**没有备份功能**（个人项目，刻意不做）：表结构变更只能自己想清楚再上，出问题手工处理。
 
-用本地打包路径部署的，还可以用时间戳 tag 回滚：
+用本地打包路径部署的，还可以用时间戳 tag 回滚（三个镜像一起回滚，保持版本兼容）：
 
 ```bash
-docker images | grep blog-webapi          # 找 blog-webapi:<时间戳>
-docker tag blog-webapi:<时间戳> blog-webapi:local
-docker compose up -d --force-recreate webapi nginx
+docker images | grep 'blog-\(webapi\|nginx\|ssr\)'    # 找同一时间戳的三个镜像
+for s in webapi nginx ssr; do docker tag "blog-$s:<时间戳>" "blog-$s:local"; done
+docker compose up -d --force-recreate webapi nginx ssr
 ```
 
 ---
@@ -160,7 +161,7 @@ bash tools/deploy/deploy.sh https www.blog.example.com [you@example.com]
 
 ## 6. 改了东西之后要做什么
 
-GHCR 里只有 **webapi / nginx** 两个镜像。compose 文件、脚本、PG 镜像都不在里面。
+GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本、PG 镜像都不在里面。
 
 ⚠️ `docker-compose*.yml` 与 `tools/deploy/deploy.sh` **由 CI 在每次自动部署前同步**（见 §1 第 ③ 步），
 所以走 CI 时不必再手工传；但**首次部署**与**绕过 CI 的手工部署**仍要自己传。
@@ -168,7 +169,7 @@ GHCR 里只有 **webapi / nginx** 两个镜像。compose 文件、脚本、PG �
 
 | 改了什么 | 要做什么 |
 |---|---|
-| `Blog.Backend/**`、`Blog.FrontEnd/**`、`deploy/{webapi,nginx}.Dockerfile`、`deploy/nginx.conf` | 合并后**不会自动上线**（CI 只发布镜像）→ 要上线就推一个 `v*` 版本 tag；或手工 `deploy.sh update <sha>` |
+| `Blog.Backend/**`、`Blog.FrontEnd/**`、`deploy/{webapi,nginx,ssr}.Dockerfile`、`deploy/nginx.conf` | 合并后**不会自动上线**（CI 只发布镜像）→ 要上线就推一个 `v*` 版本 tag；或手工 `deploy.sh update <sha>` |
 | `docker-compose.yml`、`docker-compose.prod.yml` | 走 CI：无需动作（会自动同步）；手工部署：`scp` 到 `/opt/blog/` |
 | `docker-compose.yml` 里 `pgsql:` / `redis:` 的 `image:` 行 | 服务器执行 `docker compose pull pgsql redis && docker compose up -d pgsql redis`（数据在命名卷里，不会丢） |
 | `tools/deploy/deploy.sh` | 走 CI：无需动作（会自动同步）；手工部署：`scp` 到 `/opt/blog/tools/deploy/` |
@@ -180,7 +181,10 @@ GHCR 里只有 **webapi / nginx** 两个镜像。compose 文件、脚本、PG �
 
 | 现象 | 原因 |
 |---|---|
-| 更新后 502 | `update` 已自动 `restart nginx`；若是手工 `docker compose up -d` 重建了 webapi，必须自己重启 nginx —— 它在启动时缓存了上游 IP，不会重新解析 |
+| 更新后 502 | `update` 已自动 `restart nginx`；若是手工 `docker compose up -d` 重建了 webapi/ssr，必须自己重启 nginx —— 它在启动时缓存了上游 IP，不会重新解析 |
+| 公开页 502 / SSR 不可用 | Nginx 对 SSR 上游失败**不回落 SPA**（避免 200 空壳），直接返回 502；`deploy.sh status` 看 `/ssr` 一行（容器内 `docker compose exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>r.text()).then(console.log)"`）；`docker compose logs ssr` 看渲染/上游 API 错误 |
+| SSR 启动失败 `SITE_PUBLIC_BASE_URL 未配置或非法` | 生产要求 `.env` 的 `SITE_PUBLIC_BASE_URL=https://www.kkynet.site`（不得 localhost/http）；本地整栈默认开发模式允许 `http://localhost:8080` |
+| SSR 上游 API 限流 / 429 | 需 WebApi 支持内部服务令牌（`SSR_INTERNAL_TOKEN` → `X-SSR-Internal-Token`）与独立限流桶；`.env` 由 `deploy.sh init/update` 自动生成 token，WebApi 侧配置需同步启用 |
 | `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里那两行；`update` 会自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
 | 更新"成功"了但功能没变 | compose 可能因"配置没变"没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |

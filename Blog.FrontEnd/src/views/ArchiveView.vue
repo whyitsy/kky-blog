@@ -1,50 +1,26 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { getArchives } from '@/api/posts'
+import { computed } from 'vue'
 import { postPath } from '@/utils/seo'
+import { formatSiteMonthDay } from '@/utils/date'
 import { trackPageReady } from '@/utils/analytics'
-import type { ArchiveGroupDto } from '@/types'
 import {
   useThemePage,
   type ArchiveMonthModel,
   type ArchivePageModel,
   type ArchiveYearModel,
 } from '@/ui'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { ArchiveRouteData } from '@/ssr/types'
 
 /**
- * 归档数据控制器：拉年月分组，再做「年 → 月 → 文章」的归一化。
- * 日期展示格式（MM-DD）也在这里生成，主题页面只排版。
+ * 归档数据控制器：数据由路由守卫预取；日期展示按站点时区统一格式化（SSR/客户端一致）。
  */
 const page = useThemePage('archive')
+const { entry, key, data, loading } = usePageData<ArchiveRouteData>()
 
-const groups = ref<ArchiveGroupDto[]>([])
-const loading = ref(true)
-let disposed = false
-
-onMounted(async () => {
-  try {
-    groups.value = await getArchives()
-  } catch (e) {
-    // 加载失败按「空归档」呈现 —— 理由与写法同 TagsView（那里有完整说明）：
-    // 只写 try/finally 会让 rejection 无人接收，冒出 Uncaught (in promise)。
-    groups.value = []
-    console.error('[archives] 加载归档失败：', e)
-  } finally {
-    loading.value = false
-    if (!disposed) trackPageReady({ routeName: 'archive', targetType: 'archive' })
-  }
-})
-
-onBeforeUnmount(() => {
-  disposed = true
-})
-
+const groups = computed(() => data.value?.groups ?? [])
 const total = computed(() => groups.value.reduce((sum, g) => sum + g.items.length, 0))
-
-function dayOf(iso: string) {
-  const d = new Date(iso)
-  return `${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
-}
 
 /** 按年份再分组（年月 → 年），年份倒序 */
 const years = computed<ArchiveYearModel[]>(() => {
@@ -58,7 +34,7 @@ const years = computed<ArchiveYearModel[]>(() => {
         slug: item.slug,
         to: postPath(item.slug),
         title: item.title,
-        dateLabel: dayOf(item.publishedAt),
+        dateLabel: formatSiteMonthDay(item.publishedAt),
         publishedAt: item.publishedAt,
       })),
     })
@@ -74,6 +50,15 @@ const model = computed<ArchivePageModel>(() => ({
   loading: loading.value,
   years: years.value,
 }))
+
+useClientReadyEffect(
+  () => {
+    if (entry.value?.status === 'ok') {
+      trackPageReady({ routeName: 'archive', targetType: 'archive' })
+    }
+  },
+  () => [key.value, entry.value?.status],
+)
 </script>
 
 <template>

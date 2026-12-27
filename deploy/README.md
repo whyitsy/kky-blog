@@ -1,12 +1,17 @@
 # 部署相关产物
 
 > 记录日期：2026-09-10（**2026-09-19 重写 §1~§4**：PG 改用社区镜像、删掉自建 Dockerfile）
+>
+> **2026-12-28 补充**：新增公开页 SSR 服务（`ssr.Dockerfile` + Node 服务），当前编排为
+> **五服务**：`nginx` / `ssr` / `webapi` / `pgsql` / `redis`。下文 §5 的本地整栈验证记录是
+> SSR 上线前的历史实测结果（仍适用于 webapi/nginx/PG/Redis），不再包含 `ssr` 容器；
+> 当前部署流程以 [../tools/deploy/README.md](../tools/deploy/README.md) 与根 README 为准。
 
 本目录放**部署期**需要的产物（镜像定义、站点配置）。
 它不属于任何 .NET 工程，因此不参与 `dotnet build`。
 
-**本地只需要构建两个镜像**：`webapi.Dockerfile`（后端）、`nginx.Dockerfile`（前端 + 网关）。
-PostgreSQL 与 Redis 都是**第三方镜像，只拉不建**。
+**本地需要构建三个应用镜像**：`webapi.Dockerfile`（后端）、`nginx.Dockerfile`（前端 + 网关）、
+`ssr.Dockerfile`（公开页 Vite SSR Node 服务）。PostgreSQL 与 Redis 都是**第三方镜像，只拉不建**。
 
 ---
 
@@ -207,9 +212,10 @@ docker rm pgsql-old
 | 文件 | 职责 |
 |---|---|
 | `webapi.Dockerfile` | 后端镜像（多阶段：SDK 构建 → ASP.NET 运行时） |
-| `nginx.Dockerfile` | 前端构建（Node）→ Nginx 网关镜像 |
-| `nginx.conf` | Nginx 站点配置：静态文件 + `/api` 反代 + SPA fallback |
-| `../docker-compose.yml` | 四服务编排：`nginx` / `webapi` / `pgsql` / `redis` —— 其中 **pgsql 与 redis 是第三方镜像（只拉不建）**，见 §1 |
+| `nginx.Dockerfile` | 前端构建（Node）→ Nginx 网关镜像（静态资源 + 后台 SPA fallback 副本） |
+| `nginx.conf` | Nginx 站点配置：公开页反代 SSR + 后台 SPA fallback + `/api`/SEO 端点反代 + 静态资源 |
+| `ssr.Dockerfile` | 公开页 SSR Node 镜像（Vite SSR 构建 + 生产依赖，非 root，256 MB 内存上限） |
+| `../docker-compose.yml` | 五服务编排：`nginx` / `ssr` / `webapi` / `pgsql` / `redis` —— 其中 **pgsql 与 redis 是第三方镜像（只拉不建）**，见 §1 |
 | `../.env.example` | 环境变量模板（**含密钥的真实 `.env` 不入库**） |
 | `../.dockerignore` | 构建上下文排除规则（**必需**，见 §5.4） |
 
@@ -232,14 +238,14 @@ docker rm pgsql-old
 # 在仓库根目录
 cp .env.example .env                    # 填好 JWT_SIGNING_KEY 与 POSTGRES_PASSWORD
 docker compose up -d --build            # 首次构建较慢（拉 SDK/Node 镜像）
-docker compose ps                       # 四个服务都应为 healthy
+docker compose ps                       # 五个服务都应为 healthy（当前编排含 ssr；下方实测记录为 SSR 上线前）
 curl -i http://localhost:8080/health    # 期望 200 + Healthy
 docker compose logs -f webapi           # 看应用日志
 docker compose down                     # 停止（数据在命名卷里，不会丢）
 docker compose down -v                  # ⚠️ 连数据卷一起删
 ```
 
-> 端口只发布 `nginx` 的 `8080`。`pgsql` 与 `redis` **刻意不映射到宿主机**：
+> 端口只发布 `nginx` 的 `8080`。`ssr`、`pgsql` 与 `redis` **刻意不映射到宿主机**：
 > ① 避免与开发用的独立容器 `pgsql`/`redis` 抢占 5432/6379；
 > ② 更接近生产——数据库不该直接对外。
 > 需要直连时用 `docker compose exec pgsql psql -U kky -d blog_stage2`。

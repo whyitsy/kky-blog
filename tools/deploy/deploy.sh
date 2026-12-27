@@ -3,7 +3,7 @@
 # 部署唯一入口。完整流程见 tools/deploy/README.md。
 #
 #   本地（仓库根目录）
-#     deploy.sh build [webapi|nginx|all]        构建并打包镜像 → dist-images/
+#     deploy.sh build [webapi|nginx|ssr|all]    构建并打包镜像 → dist-images/
 #
 #   服务器（部署目录，如 /opt/blog）
 #     deploy.sh init   <镜像包.tar.gz> <域名> [邮箱]   首装：swap → .env → 起栈 → HTTPS
@@ -12,6 +12,7 @@
 #     deploy.sh status                                现状：容器 / 健康 / 线上版本
 #
 # 约定：镜像 tag 就是 commit sha（不可变），CI 推 GHCR；本地打包只在首装用。
+# 应用镜像共三个：webapi（后端）、nginx（网关+客户端静态）、ssr（公开页 Vite SSR）。
 # ============================================================================
 set -euo pipefail
 
@@ -53,7 +54,7 @@ listen_port() {
 # 服务器上用哪套 compose：已经写过 GHCR 镜像地址就用 prod 覆盖，否则用基础文件（本地镜像）
 use_compose() {
   if [ -f docker-compose.prod.yml ] && [ -n "$(env_get WEBAPI_IMAGE)" ]; then
-    export WEBAPI_IMAGE="$(env_get WEBAPI_IMAGE)" NGINX_IMAGE="$(env_get NGINX_IMAGE)"
+    export WEBAPI_IMAGE="$(env_get WEBAPI_IMAGE)" NGINX_IMAGE="$(env_get NGINX_IMAGE)" SSR_IMAGE="$(env_get SSR_IMAGE)"
     COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
   else
     COMPOSE=(docker compose)
@@ -71,6 +72,28 @@ wait_health() {
   die "后端 120 秒内没有就绪"
 }
 
+# SSR 健康检查：直接进 ssr 容器请求 127.0.0.1:3000/healthz。
+# 不经 Nginx 的内部路径，避免宿主机经端口映射访问时源 IP 变成 Docker 网关地址被 allow/deny 误伤；
+# 也不对外暴露任何 SSR 健康/版本端点。
+ssr_health() {
+  "${COMPOSE[@]}" exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>r.text()).then(t=>console.log(t)).catch(()=>process.exit(1))" 2>/dev/null || echo '不可用'
+}
+
+wait_ssr() {
+  local i
+  step "等 SSR 就绪（docker compose exec ssr → /healthz，最多 120 秒）"
+  for i in $(seq 1 40); do
+    if "${COMPOSE[@]}" exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))" >/dev/null 2>&1; then
+      ok "SSR 健康检查通过"
+      return 0
+    fi
+    sleep 3
+  done
+  "${COMPOSE[@]}" logs --tail=60 ssr || true
+  "${COMPOSE[@]}" logs --tail=40 nginx || true
+  die "SSR 120 秒内没有就绪"
+}
+
 # 断言容器**实际**在跑哪个镜像：只看"命令跑完了"会被 compose 的"配置没变不重建"骗过去
 assert_image() {
   local svc="$1" want="$2" cid got
@@ -86,15 +109,16 @@ assert_image() {
 cmd_build() {
   local what="${1:-apps}"
   case "$what" in
-    apps|all|webapi|nginx) ;;
-    *) die "用法：deploy.sh build [webapi|nginx|all]（默认应用两个镜像）" ;;
+    apps|all|webapi|nginx|ssr) ;;
+    *) die "用法：deploy.sh build [webapi|nginx|ssr|all]（默认应用三个镜像）" ;;
   esac
   cd "$REPO_ROOT"
   command -v docker >/dev/null || die "找不到 docker"
 
-  local services=(webapi nginx)
+  local services=(webapi nginx ssr)
   if [ "$what" = webapi ]; then services=(webapi); fi
   if [ "$what" = nginx ]; then services=(nginx); fi
+  if [ "$what" = ssr ]; then services=(ssr); fi
 
   step "构建镜像：${services[*]}"
   docker compose build "${services[@]}"
@@ -110,7 +134,7 @@ cmd_build() {
     step "拉取第三方镜像（pgsql / redis）"
     docker compose pull pgsql redis
     local third=()
-    mapfile -t third < <(docker compose config --images | grep -vE '^blog-(webapi|nginx):local$' || true)
+    mapfile -t third < <(docker compose config --images | grep -vE '^blog-(webapi|nginx|ssr):local$' || true)
     save+=(${third[@]+"${third[@]}"})
   fi
 
@@ -160,12 +184,13 @@ write_env() {
   local domain="${1:-}"
   if [ -f .env ]; then ok ".env 已存在，保留原密钥"; return 0; fi
   step "生成 .env"
-  local jwt pw analytics tmp
+  local jwt pw analytics ssr_token tmp
   jwt="$(openssl rand -base64 48 | tr -d '\n')"
   pw="$(openssl rand -base64 24 | tr -d '\n/+')"
   analytics="$(openssl rand -base64 48 | tr -d '\n')"
+  ssr_token="$(openssl rand -base64 32 | tr -d '\n')"
   # 密钥为空时立刻失败：空密钥会一路装到 compose 才报错，那时 .env 已经落地了
-  [ -n "$jwt" ] && [ -n "$pw" ] && [ -n "$analytics" ] || die "openssl 生成密钥失败"
+  [ -n "$jwt" ] && [ -n "$pw" ] && [ -n "$analytics" ] && [ -n "$ssr_token" ] || die "openssl 生成密钥失败"
   tmp="$(mktemp)"
   (
     umask 077
@@ -185,6 +210,8 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-chat
 # 第一方分析无 Cookie 回退 ID 的 HMAC 密钥
 ANALYTICS_VISITOR_HASH_SECRET=$analytics
+# SSR 内部服务令牌：有值时 SSR→WebApi 携带 X-SSR-Internal-Token（WebApi 侧支持后生效）
+SSR_INTERNAL_TOKEN=$ssr_token
 # 只监听回环，对外由宿主机 Caddy 终结 TLS 再转发
 HTTP_PORT=127.0.0.1:8080
 # GHCR 镜像前缀，update 用它拼镜像名；换 owner/仓库时改这一行
@@ -205,6 +232,10 @@ ensure_new_env() {
     env_set ANALYTICS_VISITOR_HASH_SECRET "$(openssl rand -base64 48 | tr -d '\n')"
     ok "已补生成 ANALYTICS_VISITOR_HASH_SECRET"
   fi
+  if [ -z "$(env_get SSR_INTERNAL_TOKEN)" ]; then
+    env_set SSR_INTERNAL_TOKEN "$(openssl rand -base64 32 | tr -d '\n')"
+    ok "已补生成 SSR_INTERNAL_TOKEN（SSR→WebApi 内部服务令牌）"
+  fi
   if [ -z "$(env_get SITE_PUBLIC_BASE_URL)" ]; then
     if [ -n "$domain" ]; then
       env_set SITE_PUBLIC_BASE_URL "https://$domain"
@@ -219,13 +250,14 @@ ensure_new_env() {
 }
 
 assert_memory_limit() {
-  local cid lim
-  cid="$("${COMPOSE[@]}" ps -q webapi)"
-  [ -n "$cid" ] || die "找不到 webapi 容器"
+  local svc="${1:-webapi}" cid lim
+  cid="$("${COMPOSE[@]}" ps -q "$svc")"
+  [ -n "$cid" ] || die "找不到 $svc 容器"
   lim="$(docker inspect -f '{{.HostConfig.Memory}}' "$cid")"
-  # 配置里写了 ≠ 内核真的限制了：没上限时 .NET 按宿主机总内存算 GC 上限，2G 机器会挤死 PG
-  [ "$lim" != "0" ] || die "webapi 没有内存上限（内核实际值 0），检查 docker-compose.yml 的 deploy.resources.limits.memory"
-  ok "webapi 内存上限 $(awk -v b="$lim" 'BEGIN{printf "%d MB", b/1024/1024}')"
+  # 配置里写了 ≠ 内核真的限制了：没上限时 .NET 按宿主机总内存算 GC 上限，2G 机器会挤死 PG；
+  # SSR Node 也会按宿主机内存估算堆上限，必须由 cgroup 上限兜住
+  [ "$lim" != "0" ] || die "$svc 没有内存上限（内核实际值 0），检查 docker-compose.yml 的 deploy.resources.limits.memory"
+  ok "$svc 内存上限 $(awk -v b="$lim" 'BEGIN{printf "%d MB", b/1024/1024}')"
 }
 
 cmd_init() {
@@ -246,7 +278,9 @@ cmd_init() {
   step "启动整栈"
   "${COMPOSE[@]}" up -d
   wait_health
-  assert_memory_limit
+  assert_memory_limit webapi
+  assert_memory_limit ssr
+  wait_ssr
 
   cmd_https "$domain" "$email"
 
@@ -274,24 +308,28 @@ cmd_update() {
   case "$prefix" in
     ""|*CHANGE_ME*) die ".env 里的 IMAGE_PREFIX 还没填（形如 ghcr.io/<owner>/<repo>）" ;;
   esac
-  export WEBAPI_IMAGE="$prefix-webapi:$sha" NGINX_IMAGE="$prefix-nginx:$sha"
+  export WEBAPI_IMAGE="$prefix-webapi:$sha" NGINX_IMAGE="$prefix-nginx:$sha" SSR_IMAGE="$prefix-ssr:$sha"
   COMPOSE=(docker compose -f docker-compose.yml -f docker-compose.prod.yml)
 
   step "从 GHCR 拉取 $sha"
-  "${COMPOSE[@]}" pull webapi nginx
+  "${COMPOSE[@]}" pull webapi nginx ssr
   if [ "$mode" = --check ]; then ok "拉取成功（--check 不再往后走）"; return 0; fi
 
   # 先 pull 成功再改 .env：拉取失败时栈还停在旧版本
   env_set WEBAPI_IMAGE "$WEBAPI_IMAGE"
   env_set NGINX_IMAGE "$NGINX_IMAGE"
+  env_set SSR_IMAGE "$SSR_IMAGE"
 
   step "切换容器"
-  "${COMPOSE[@]}" up -d webapi nginx
-  "${COMPOSE[@]}" restart nginx   # nginx 启动时缓存了上游 IP，webapi 重建后不重启会 502
+  "${COMPOSE[@]}" up -d webapi ssr nginx
+  "${COMPOSE[@]}" restart nginx   # nginx 启动时缓存了上游 IP（webapi/ssr），重建后不重启会 502
   wait_health
+  wait_ssr
   assert_image webapi "$WEBAPI_IMAGE"
   assert_image nginx "$NGINX_IMAGE"
+  assert_image ssr "$SSR_IMAGE"
   ok "线上版本：$(curl -fsS "http://127.0.0.1:$(listen_port)/api/version" || echo '(取不到)')"
+  ok "SSR 健康：$(ssr_health)"
 }
 
 # ── https：宿主机 Caddy 终结 TLS ────────────────────────────────────────────
@@ -354,6 +392,7 @@ cmd_status() {
   local port; port="$(listen_port)"
   printf '\n/health      %s\n' "$(curl -fsS "http://127.0.0.1:$port/health" 2>/dev/null || echo '不可用')"
   printf '/api/version %s\n' "$(curl -fsS "http://127.0.0.1:$port/api/version" 2>/dev/null || echo '不可用')"
+  printf '/ssr         %s\n' "$(ssr_health)"
 }
 
 # ── 入口 ────────────────────────────────────────────────────────────────────
@@ -365,7 +404,7 @@ case "${1:-help}" in
   https)  shift; cmd_https  "$@" ;;
   status) shift; cmd_status "$@" ;;
   help|-h|--help)
-    sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+    sed -n '2,16p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
     ;;
   *) die "未知命令：$1（可用：build / init / update / https / status / help）" ;;
 esac
