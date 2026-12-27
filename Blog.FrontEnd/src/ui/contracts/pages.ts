@@ -81,6 +81,8 @@ export interface PostDetailPageModel {
 
 export interface ArchiveItemModel {
   id: string
+  /** 规范 slug（SEO 改造后可选；用于点击上报的 targetSlug 快照） */
+  slug?: string
   title: string
   /** 月-日，如 10-28 */
   dateLabel: string

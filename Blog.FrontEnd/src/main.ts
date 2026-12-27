@@ -9,12 +9,12 @@ import { useSearchStore } from './stores/app'
 import { useAuthStore, configureAuthExpiry } from './stores/auth'
 import { configureHttp, ErrorCode, ApiError } from './api/http'
 import { typewriter } from './directives/typewriter'
+import { installAnalytics, resolveAnalyticsEnabled } from './utils/analytics'
 
 const app = createApp(App)
 const pinia = createPinia()
 
 app.use(pinia)
-app.use(router)
 app.directive('typewriter', typewriter)
 
 // 应用持久化主题（默认主题/模式来自 VITE_DEFAULT_THEME / VITE_DEFAULT_COLOR_MODE）
@@ -22,6 +22,17 @@ useThemeStore().apply()
 
 // ---------------------------------------------------------------- 认证接线
 const auth = useAuthStore(pinia)
+
+// ---------------------------------------------------------------- 匿名埋点接线
+// 必须在 app.use(router) 启动初始导航**之前**安装：这样首个公开页的数据就绪后
+// 才能进入统一的 page_view/page_leave 状态机。SSR 阶段 installAnalytics 直接 no-op。
+// VITE_ANALYTICS_ENABLED 未设置时默认仅生产启用；本地联调可显式设为 true。
+installAnalytics(router, {
+  enabled: resolveAnalyticsEnabled(import.meta.env.VITE_ANALYTICS_ENABLED, import.meta.env.PROD),
+  isAuthenticated: () => auth.isAuthenticated,
+})
+
+app.use(router)
 
 // http 层不直接依赖 store/router（避免循环引用），由这里注入取值与 401 处理
 configureHttp({

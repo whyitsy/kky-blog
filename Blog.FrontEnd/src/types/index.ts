@@ -31,6 +31,8 @@ export interface CategoryDto {
 
 export interface PostListItemDto {
   id: string
+  /** 规范 slug（Stage 2 SEO 改造后由后端下发；未下发时前端仍走 /post/{id}） */
+  slug?: string
   title: string
   summary: string
   coverImage: string
@@ -45,6 +47,8 @@ export interface PostListItemDto {
 
 export interface PostDetailDto {
   id: string
+  /** 规范 slug（Stage 2 SEO 改造后由后端下发；未下发时按当前路由参数回退） */
+  slug?: string
   title: string
   content: string
   summary: string
@@ -68,6 +72,8 @@ export interface PostDetailDto {
 
 export interface ArchiveItemDto {
   id: string
+  /** 规范 slug（可选；SEO 改造后由后端下发） */
+  slug?: string
   title: string
   publishedAt: string
 }
@@ -285,6 +291,8 @@ export interface CollectionDto {
 /** 专栏内的文章条目（按专栏内 SortOrder） */
 export interface CollectionPostItemDto {
   id: string
+  /** 规范 slug（可选；SEO 改造后由后端下发） */
+  slug?: string
   title: string
   summary: string
   coverImage: string

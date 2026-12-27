@@ -21,7 +21,12 @@ const publishDate = computed(() => {
 </script>
 
 <template>
-  <RouterLink :to="`/post/${post.id}`" class="post-card card">
+  <RouterLink
+    :to="`/post/${post.id}`"
+    class="post-card card"
+    :data-post-id="post.id"
+    :data-post-slug="post.slug"
+  >
     <div class="cover">
       <img v-if="post.coverImage" :src="post.coverImage" :alt="post.title" loading="lazy" />
       <div v-else class="cover-placeholder cover-fallback" />

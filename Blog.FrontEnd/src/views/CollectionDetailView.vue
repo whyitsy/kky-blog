@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { getCollectionBySlug } from '@/api/collections'
 import { isNotFoundError } from '@/api/http'
+import { trackPageReady } from '@/utils/analytics'
 import type { CollectionDetailDto } from '@/types'
 import { useThemePage, type CollectionDetailPageModel } from '@/ui'
 
@@ -19,14 +20,29 @@ const loadFailed = ref(false)
 
 const slug = computed(() => String(route.params.slug ?? ''))
 
+let loadSeq = 0
+let disposed = false
+
 async function load(s: string) {
+  const seq = ++loadSeq
   loading.value = true
   notFound.value = false
   loadFailed.value = false
   detail.value = null
   try {
-    detail.value = await getCollectionBySlug(s)
+    const data = await getCollectionBySlug(s)
+    if (seq !== loadSeq || disposed) return
+    detail.value = data
+    if (route.name === 'collection-detail' && String(route.params.slug ?? '') === s) {
+      trackPageReady({
+        routeName: 'collection-detail',
+        targetType: 'collection',
+        targetId: data.id,
+        targetSlug: data.slug || s,
+      })
+    }
   } catch (e) {
+    if (seq !== loadSeq || disposed) return
     // 后端对「不存在」与「未发布且非管理员」都返回 404，避免探测。
     // 其余错误（网络异常、502/503、500…）是服务端故障，不能当成「专栏不存在」，
     // 也不把内部错误信息展示到页面上——技术细节只写控制台，页面给中性提示。
@@ -37,7 +53,7 @@ async function load(s: string) {
       console.error('[collection-detail] 加载专栏失败：', e)
     }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -46,6 +62,11 @@ function retry() {
 }
 
 watch(slug, (s) => s && load(s), { immediate: true })
+
+onBeforeUnmount(() => {
+  disposed = true
+  loadSeq++
+})
 
 const model = computed<CollectionDetailPageModel>(() => ({
   detail: detail.value,

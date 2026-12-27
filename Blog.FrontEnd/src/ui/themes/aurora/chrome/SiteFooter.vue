@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import { useSiteStore } from '@/stores/site'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
 import SiteLogo from '@/ui/components/SiteLogo.vue'
@@ -50,7 +51,10 @@ function formatViews(n: number) {
           <SiteLogo :size="28" :glow="false" />
           <span class="site-name">{{ site.config?.siteName || DEFAULT_SITE_NAME }}</span>
         </div>
-        <p class="copyright">© {{ year }} kky · 记录代码与生活</p>
+        <div class="footer-legal">
+          <p class="copyright">© {{ year }} kky · 记录代码与生活</p>
+          <RouterLink to="/privacy" class="footer-link">隐私与统计</RouterLink>
+        </div>
       </div>
 
       <!-- 备案信息：ICP 备案号 + 公安联网备案（带公网安备图标），放在品牌与统计之间的中间列 -->
@@ -105,6 +109,23 @@ function formatViews(n: number) {
 .copyright {
   font: var(--text-caption);
   color: var(--text-subtle);
+}
+
+.footer-legal {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.footer-link {
+  font: var(--text-caption);
+  color: var(--text-subtle);
+  transition: color var(--transition-fast);
+}
+
+.footer-link:hover {
+  color: var(--brand-500);
 }
 
 .footer-stats {

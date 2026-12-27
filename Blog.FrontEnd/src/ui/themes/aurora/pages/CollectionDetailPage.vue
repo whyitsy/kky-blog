@@ -52,7 +52,12 @@ function fmtDate(iso: string | null) {
           <li v-for="(p, index) in model.detail.posts" :key="p.id" class="post-item card">
             <span class="order">{{ index + 1 }}</span>
             <div class="post-main">
-              <RouterLink :to="`/post/${p.id}`" class="post-title">{{ p.title }}</RouterLink>
+              <RouterLink
+                :to="`/post/${p.id}`"
+                class="post-title"
+                :data-post-id="p.id"
+                :data-post-slug="p.slug"
+              >{{ p.title }}</RouterLink>
               <p class="post-summary">{{ p.summary }}</p>
               <div class="post-meta">
                 <span>{{ fmtDate(p.publishedAt) }}</span>
@@ -60,7 +65,12 @@ function fmtDate(iso: string | null) {
                 <span>{{ p.viewCount }} 次浏览</span>
               </div>
             </div>
-            <RouterLink :to="`/post/${p.id}`" class="link read-link">阅读 →</RouterLink>
+            <RouterLink
+              :to="`/post/${p.id}`"
+              class="link read-link"
+              :data-post-id="p.id"
+              :data-post-slug="p.slug"
+            >阅读 →</RouterLink>
           </li>
         </ol>
 

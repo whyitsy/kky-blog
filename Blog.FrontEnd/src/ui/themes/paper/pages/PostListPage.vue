@@ -62,7 +62,12 @@ function goPage(page: number): void {
           <li v-for="(item, index) in items" :key="item.id" class="pp-index-row">
             <span class="pp-index-num">{{ indexLabel(index) }}</span>
             <span class="pp-index-main">
-              <RouterLink :to="`/post/${item.id}`" class="pp-index-title">{{ item.title }}</RouterLink>
+              <RouterLink
+                :to="`/post/${item.id}`"
+                class="pp-index-title"
+                :data-post-id="item.id"
+                :data-post-slug="item.slug"
+              >{{ item.title }}</RouterLink>
               <span class="pp-index-mobile-meta">
                 {{ item.categoryName || '随笔' }} · {{ shortDate(item.publishedAt) }}
               </span>
