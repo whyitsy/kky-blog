@@ -29,7 +29,8 @@ namespace Blog.WebApi.Middleware
             HttpContext context,
             IOptions<RateLimitOptions> options,
             RedisTokenBucketLimiter redisLimiter,
-            InMemoryTokenBucketLimiter memoryLimiter)
+            InMemoryTokenBucketLimiter memoryLimiter,
+            IClientInfo clientInfo)
         {
             var config = options.Value;
             if (!config.Enabled || !context.Request.Path.StartsWithSegments("/api"))
@@ -38,14 +39,15 @@ namespace Blog.WebApi.Middleware
                 return;
             }
 
-            var rule = MatchRule(context.Request, config.Rules);
+            var rule = MatchRule(context.Request.Path, context.Request.Method, config.Rules);
             if (rule is null)
             {
                 await _next(context);
                 return;
             }
 
-            var bucketKey = BuildBucketKey(context.Request, rule);
+            // 与匿名采集共用同一份可信 IP 解析（只采信可信代理转发的 X-Forwarded-For）
+            var bucketKey = BuildBucketKey(context.Request, rule, clientInfo.IpAddress);
 
             RateLimitResult result;
             try
@@ -67,8 +69,8 @@ namespace Blog.WebApi.Middleware
 
             if (!result.Allowed)
             {
-                _logger.LogWarning("限流触发 规则={Rule} Key={Key} Path={Path}",
-                    rule.Name, bucketKey, context.Request.Path);
+                // 不在日志里输出 bucketKey（其中含客户端 IP）；只留规则名与路径
+                _logger.LogWarning("限流触发 规则={Rule} Path={Path}", rule.Name, context.Request.Path);
 
                 context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(result.RetryAfterSeconds)).ToString();
@@ -82,16 +84,17 @@ namespace Blog.WebApi.Middleware
             await _next(context);
         }
 
-        private static RateLimitRule? MatchRule(HttpRequest request, List<RateLimitRule> rules)
+        /// <summary>按配置顺序匹配第一条规则（命中即停，因此专用规则必须排在通用规则之前）。</summary>
+        internal static RateLimitRule? MatchRule(PathString path, string method, List<RateLimitRule> rules)
         {
             foreach (var rule in rules)
             {
                 if (!string.IsNullOrEmpty(rule.PathPrefix) &&
-                    !request.Path.StartsWithSegments(rule.PathPrefix, StringComparison.OrdinalIgnoreCase))
+                    !path.StartsWithSegments(rule.PathPrefix, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (!string.IsNullOrEmpty(rule.Method) &&
-                    !request.Method.Equals(rule.Method, StringComparison.OrdinalIgnoreCase))
+                    !method.Equals(rule.Method, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 return rule;
@@ -99,25 +102,15 @@ namespace Blog.WebApi.Middleware
             return null;
         }
 
-        private static string BuildBucketKey(HttpRequest request, RateLimitRule rule)
+        private static string BuildBucketKey(HttpRequest request, RateLimitRule rule, string? clientIp)
         {
             var identity = rule.Granularity.ToLowerInvariant() switch
             {
                 "global" => "global",
                 "endpoint" => $"{request.Method}:{request.Path.Value}",
-                _ => GetClientIp(request) // 默认 Ip 粒度
+                _ => clientIp ?? "unknown", // 默认 Ip 粒度
             };
             return $"blog:ratelimit:{rule.Name}:{identity}";
-        }
-
-        private static string GetClientIp(HttpRequest request)
-        {
-            // 反向代理场景优先取 X-Forwarded-For 首个 IP
-            var forwarded = request.Headers["X-Forwarded-For"].FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(forwarded))
-                return forwarded.Split(',')[0].Trim();
-
-            return request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         }
     }
 }

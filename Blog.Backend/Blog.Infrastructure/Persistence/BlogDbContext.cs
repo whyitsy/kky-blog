@@ -31,6 +31,9 @@ namespace Blog.Infrastructure.Persistence
         /// <summary>文章↔专栏 连接表（带专栏内排序）</summary>
         public DbSet<PostCollection> PostCollections { get; set; }
 
+        /// <summary>第一方匿名访问事件（只追加写；无 UserId / SessionId / 长期 IP 哈希）</summary>
+        public DbSet<AnalyticsEvent> AnalyticsEvents { get; set; }
+
         // 种子数据固定主键（HasData 要求）
         private static readonly Guid DefaultAuthorId = new("6f2a1b3c-0000-0000-0000-000000000001");
         private static readonly Guid SeedSiteNameId = new("6f2a1b3c-0000-0000-0000-000000000010");
@@ -249,6 +252,49 @@ namespace Blog.Infrastructure.Persistence
                 entity.Property(e => e.Description).HasMaxLength(500);
                 entity.HasIndex(e => e.Key).IsUnique().HasFilter("\"IsDeleted\" = false");
                 entity.HasQueryFilter(e => !e.IsDeleted);
+            });
+
+            // 匿名访问事件：只追加写；索引按查询需要保留（唯一 EventId 幂等、时间范围、
+            // 事件类型+时间、文章维度、访客会话/UV、搜索关联）。
+            // 不建到 Posts 的外键：文章软删后历史仍要保留；排行时 LEFT JOIN 当前文章。
+            modelBuilder.Entity<AnalyticsEvent>(entity =>
+            {
+                entity.ToTable("AnalyticsEvents");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).ValueGeneratedOnAdd();
+
+                entity.Property(e => e.EventId).IsRequired();
+                entity.HasIndex(e => e.EventId).IsUnique();
+
+                entity.Property(e => e.EventType).IsRequired().HasMaxLength(32);
+                entity.Property(e => e.OccurredAt).IsRequired();
+                entity.Property(e => e.RouteName).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.TargetType).HasMaxLength(24);
+                entity.Property(e => e.TargetSlug).HasMaxLength(200);
+                entity.Property(e => e.Path).HasMaxLength(500);
+                entity.Property(e => e.SourceType).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.SourceDetail).HasMaxLength(100);
+                entity.Property(e => e.ReferrerHost).HasMaxLength(255);
+                entity.Property(e => e.ReferrerUrl).HasMaxLength(1000);
+                entity.Property(e => e.UtmSource).HasMaxLength(100);
+                entity.Property(e => e.UtmMedium).HasMaxLength(100);
+                entity.Property(e => e.UtmCampaign).HasMaxLength(100);
+                entity.Property(e => e.UtmTerm).HasMaxLength(100);
+                entity.Property(e => e.UtmContent).HasMaxLength(100);
+                entity.Property(e => e.DeviceType).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.Browser).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.Os).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.IpAddress).HasMaxLength(45);
+                entity.Property(e => e.Country).HasMaxLength(100);
+                entity.Property(e => e.Region).HasMaxLength(100);
+                entity.Property(e => e.City).HasMaxLength(100);
+                entity.Property(e => e.Properties).HasColumnType("jsonb");
+
+                entity.HasIndex(e => e.OccurredAt);
+                entity.HasIndex(e => new { e.EventType, e.OccurredAt });
+                entity.HasIndex(e => new { e.TargetType, e.TargetId, e.OccurredAt });
+                entity.HasIndex(e => new { e.VisitorId, e.OccurredAt });
+                entity.HasIndex(e => e.SearchId).HasFilter("\"SearchId\" IS NOT NULL");
             });
 
             // 乐观锁：Version 为整数并发令牌（跨数据库）。

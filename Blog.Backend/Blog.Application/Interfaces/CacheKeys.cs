@@ -30,6 +30,7 @@ namespace Blog.Application.Interfaces
         public const string StatsPrefix = Prefix + "stats:";
         public const string AuthPrefix = Prefix + "auth:";
         public const string SeoPrefix = Prefix + "seo:";
+        public const string AnalyticsPrefix = Prefix + "analytics:";
 
         // ---------------------------------------------------------------- posts
 
@@ -96,10 +97,29 @@ namespace Blog.Application.Interfaces
         /// <summary>账号信息缓存（TokenVersion 校验路径用）。key 为账号 id</summary>
         public static string UserById(Guid userId) => $"{AuthPrefix}user:v{Version}:{userId}";
 
+        // ---------------------------------------------------------------- analytics
+
+        /// <summary>后台总览聚合（键含区间、站点时区与结构版本；访问明细不缓存）</summary>
+        public static string AnalyticsOverview(DateOnly from, DateOnly to, string timezone) =>
+            $"{AnalyticsPrefix}overview:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
+
+        public static string AnalyticsTraffic(DateOnly from, DateOnly to, string timezone) =>
+            $"{AnalyticsPrefix}traffic:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
+
+        public static string AnalyticsAudience(DateOnly from, DateOnly to, string timezone) =>
+            $"{AnalyticsPrefix}audience:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
+
+        public static string AnalyticsSearch(DateOnly from, DateOnly to, string timezone) =>
+            $"{AnalyticsPrefix}search:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
+
         // ---------------------------------------------------------------- helpers
 
         /// <summary>缺省维度用 - 占位，保持 key 段数固定</summary>
         private static string Dash(Guid? value) => value?.ToString() ?? "-";
+
+        /// <summary>日期用固定 yyyy-MM-dd 格式，避免不同区域设置产生不同 key</summary>
+        private static string Date(DateOnly value) =>
+            value.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
         /// <summary>关键词做摘要，避免超长或特殊字符污染 key</summary>
         private static string Hash(string? keyword)

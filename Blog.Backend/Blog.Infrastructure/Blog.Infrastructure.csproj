@@ -30,6 +30,8 @@
     -->
     <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.12" />
     <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
+    <!-- 离线 IP 地理库（Apache-2.0）：只读本地 xdb，不调用在线 IP API。数据文件见 Blog.WebApi/ip2region/。 -->
+    <PackageReference Include="IP2Region.Net" Version="3.0.2" />
     <!-- 上传图片转 WebP（见 Files/ImageOptimization）。**刻意固定在 3.x**：
          v4 起要求构建期许可密钥 sixlabors.lic，社区许可虽免费但需先申请，否则构建直接报错。
          v3 为纯托管实现（无原生依赖），部署最简。

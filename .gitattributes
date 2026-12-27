@@ -11,3 +11,4 @@
 *.svg text eol=lf
 *.pdf binary
 *.zip binary
+*.xdb binary
