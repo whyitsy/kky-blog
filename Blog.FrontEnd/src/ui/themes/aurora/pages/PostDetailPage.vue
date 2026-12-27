@@ -3,6 +3,7 @@ import { RouterLink } from 'vue-router'
 import type { PostDetailPageModel } from '@/ui/contracts/pages'
 import PostDetailSkeleton from '@/ui/components/skeleton/PostDetailSkeleton.vue'
 import GiscusComments from '@/ui/components/GiscusComments.vue'
+import { categoryPath, tagPath } from '@/utils/seo'
 import StateNotice from '../components/StateNotice.vue'
 
 /**
@@ -55,16 +56,22 @@ defineProps<{ model: PostDetailPageModel }>()
           <div class="post-badges">
             <button type="button" class="post-back" @click="model.goBack()">← 返回</button>
             <RouterLink
-              v-if="model.post.categoryId"
-              :to="{ path: '/posts', query: { categoryId: model.post.categoryId } }"
+              v-if="model.post.categoryId && model.post.categorySlug"
+              :to="categoryPath(model.post.categorySlug)"
               class="category-badge"
             >
               {{ model.post.categoryName }}
             </RouterLink>
+            <span
+              v-else-if="model.post.categoryName"
+              class="category-badge"
+            >
+              {{ model.post.categoryName }}
+            </span>
             <RouterLink
               v-for="tag in model.post.tags"
               :key="tag.id"
-              :to="{ path: '/posts', query: { tagId: tag.id } }"
+              :to="tagPath(tag.slug)"
               class="tag-badge"
             >
               {{ tag.name }}

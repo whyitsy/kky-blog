@@ -3,6 +3,7 @@ import { nextTick, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSearchStore } from '@/stores/app'
 import { searchPosts } from '@/api/posts'
+import { postPath } from '@/utils/seo'
 import type { PostListItemDto } from '@/types'
 
 /**
@@ -60,9 +61,10 @@ async function doSearch(kw: string) {
   }
 }
 
-function goPost(id: string) {
+/** 搜索结果点击：公开文章统一跳规范 slug 地址 `/post/{slug}` */
+function goPost(slug: string) {
   search.hide()
-  router.push(`/post/${id}`)
+  router.push(postPath(slug))
 }
 
 function highlight(text: string): string {
@@ -123,7 +125,7 @@ function formatDate(iso: string | null) {
               v-for="post in results"
               :key="post.id"
               class="result-item"
-              @click="goPost(post.id)"
+              @click="goPost(post.slug)"
             >
               <span class="result-title" v-html="highlight(post.title)" />
               <span class="result-summary" v-html="highlight(post.summary)" />

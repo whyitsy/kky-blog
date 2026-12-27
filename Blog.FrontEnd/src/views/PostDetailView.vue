@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getPostDetail } from '@/api/posts'
+import { getPostBySlug } from '@/api/posts'
 import { isNotFoundError } from '@/api/http'
 import { renderMarkdown } from '@/utils/markdown'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
@@ -51,17 +51,17 @@ const renderedContent = computed(() => {
   return injectHeadingIds(renderMarkdown(post.value.content))
 })
 
-async function load(id: string) {
+async function load(slug: string) {
   loading.value = true
   notFound.value = false
   loadFailed.value = false
   post.value = null
   try {
-    post.value = await getPostDetail(id)
+    post.value = await getPostBySlug(slug)
 
     // 异步回来时可能已经切到别的页面：只有仍停在同一条详情路由上才覆盖标题，
     // 否则会把新页面的标题又改回上一篇文章。
-    if (route.name === 'post-detail' && String(route.params.id ?? '') === id) {
+    if (route.name === 'post-detail' && String(route.params.slug ?? '') === slug) {
       document.title = `${post.value.title} - ${site.config?.siteName || DEFAULT_SITE_NAME}`
     }
     buildToc()
@@ -137,7 +137,7 @@ function scrollToHeading(id: string) {
 }
 
 function retry() {
-  void load(String(route.params.id ?? ''))
+  void load(String(route.params.slug ?? ''))
 }
 
 /** 返回：有站内历史就后退，直接打开详情页时回文章列表（避免退到站外） */
@@ -146,10 +146,13 @@ function goBack() {
   else router.push({ name: 'post-list' })
 }
 
-watch(() => route.params.id, (id) => id && load(String(id)))
+watch(
+  () => route.params.slug,
+  (slug) => slug && load(String(slug)),
+)
 
 onMounted(() => {
-  load(String(route.params.id))
+  load(String(route.params.slug))
   window.addEventListener('scroll', onScroll, { passive: true })
 })
 onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))

@@ -65,7 +65,7 @@ function yearCount(year: ArchiveYearModel): number {
             <ul class="pp-archive-list">
               <li v-for="item in month.items" :key="item.id" class="pp-archive-row">
                 <time class="pp-archive-date" :datetime="item.publishedAt">{{ item.dateLabel }}</time>
-                <RouterLink :to="`/post/${item.id}`" class="pp-archive-title">
+                <RouterLink :to="item.to" class="pp-archive-title">
                   {{ item.title }}
                 </RouterLink>
               </li>

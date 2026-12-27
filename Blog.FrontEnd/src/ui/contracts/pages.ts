@@ -28,7 +28,8 @@ export interface ThemePageProps<TModel> {
 export interface HomePageModel {
   result: PagedResult<PostListItemDto> | null
   loading: boolean
-  goPage: (page: number) => void
+  /** 第 N 页的规范链接（主题用 RouterLink 渲染，保证可抓取；?page=N） */
+  pageLink: (page: number) => string
   /** 首页侧栏：热门标签（已按文章数降序，最多 10 个） */
   tags: TagDto[]
   /** 首页侧栏：精选专栏（已按 sortOrder 排序，最多 3 个） */
@@ -44,7 +45,8 @@ export interface PostListPageModel {
   title: string
   /** 标题下方说明，如「共 N 篇文章」 */
   subtitle: string
-  goPage: (page: number) => void
+  /** 第 N 页的规范链接（保留搜索 keyword 等参数；?page=N） */
+  pageLink: (page: number) => string
 }
 
 // ---------------------------------------------------------------- post detail
@@ -81,6 +83,8 @@ export interface PostDetailPageModel {
 
 export interface ArchiveItemModel {
   id: string
+  /** 文章规范路径 `/post/{slug}`（由数据控制器生成） */
+  to: string
   title: string
   /** 月-日，如 10-28 */
   dateLabel: string
@@ -109,6 +113,8 @@ export interface TaxonomyItemModel {
   id: string
   name: string
   count: number
+  /** 分类/标签规范路径 `/categories/{slug}` 或 `/tags/{slug}`（由数据控制器生成） */
+  to: string
 }
 
 export interface TaxonomyPageModel {
@@ -118,7 +124,6 @@ export interface TaxonomyPageModel {
   subtitle: string
   items: TaxonomyItemModel[]
   loading: boolean
-  onSelect: (id: string) => void
 }
 
 // ---------------------------------------------------------------- collections

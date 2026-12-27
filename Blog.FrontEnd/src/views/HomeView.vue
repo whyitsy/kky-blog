@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { getPosts } from '@/api/posts'
 import { getTags } from '@/api/tags'
 import { getCollections } from '@/api/collections'
+import { homePagePath } from '@/utils/seo'
 import type {
   CollectionDto,
   PagedResult,
@@ -17,7 +18,6 @@ import { useThemePage, type HomePageModel } from '@/ui'
  * 视觉/布局全部由主题的 home 页面组件渲染（这里没有模板与样式）。
  */
 const route = useRoute()
-const router = useRouter()
 
 /** 当前主题提供的首页组件；主题不提供时为 null（渲染兜底空态） */
 const page = useThemePage('home')
@@ -49,14 +49,15 @@ async function load(pageNumber: number) {
   }
 }
 
-function goPage(pageNumber: number) {
-  router.push({ query: pageNumber > 1 ? { page: pageNumber } : {} })
+/** 第 N 页链接：首页分页用 `/?page=N`，第 1 页回到 `/` */
+function pageLink(nextPage: number) {
+  return homePagePath(nextPage)
 }
 
 const model = computed<HomePageModel>(() => ({
   result: result.value,
   loading: loading.value,
-  goPage,
+  pageLink,
   tags: tags.value,
   collections: collections.value,
 }))

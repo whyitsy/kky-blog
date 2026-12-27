@@ -7,6 +7,12 @@
  */
 
 import { mapMarkdownTextChunks } from './markdownFences.ts'
+import {
+  SEO_TITLE_MAX_LENGTH,
+  META_DESCRIPTION_MAX_LENGTH,
+  isValidSlug,
+  normalizeSlug,
+} from './seo.ts'
 
 export type FrontMatterValue = string | string[] | boolean
 
@@ -133,18 +139,28 @@ export interface BuildImportPlanInput {
 export interface MarkdownImportPlan {
   title?: string
   summary?: string
+  /** 来自 front matter 的 `description`（优先）或 `metaDescription`；B09 裁定 */
+  metaDescription?: string
+  /** 来自 front matter 的 `seoTitle` */
+  seoTitle?: string
+  /** 来自 front matter 的 `slug`（已校验并规范化为小写；非法时忽略并写入 warnings） */
+  slug?: string
   content: string
   /** undefined = 不改动分类；命中时为分类 id */
   categoryId?: string | null
   /** undefined = 不改动标签；空数组表示清空标签 */
   tagIds?: string[]
   coverImage?: string
+  /** 来自 front matter 的 `ogImage`（仅接受站内 /api/files/ 地址） */
+  ogImage?: string
   /** undefined = 不改动；false = 取消「创建后立即发布」 */
   publish?: boolean
   /** 文件里写了但数据库里不存在、需要调用方决定是否创建的标签名 */
   missingTags: string[]
   /** 同上，分类名 */
   missingCategories: string[]
+  /** 解析时被忽略/回退的字段说明（例如非法 slug），供导入提示展示 */
+  warnings: string[]
 }
 
 /** 与后端 FieldLimits.PostTitle / Posts.Title 对齐 */
@@ -204,6 +220,15 @@ export function buildImportPlan(input: BuildImportPlanInput): MarkdownImportPlan
       firstString(data['excerpt']),
     SUMMARY_MAX,
   )
+  // B09：description 同时作为 MetaDescription 的优先来源；summary 缺失时
+  // 仍保留上面的旧 fallback（summary > description > excerpt），不破坏旧文件。
+  const metaDescription = truncate(
+    firstString(data['description']) ?? firstString(data['metadescription']),
+    META_DESCRIPTION_MAX_LENGTH,
+  )
+  const seoTitle = truncate(firstString(data['seotitle']), SEO_TITLE_MAX_LENGTH)
+  const warnings: string[] = []
+  const slug = parseSlug(data['slug'], warnings)
 
   const { tagIds, missingTags } = matchTags(data['tags'], input.tags)
   const { categoryId, missingCategories } = matchCategory(
@@ -211,22 +236,54 @@ export function buildImportPlan(input: BuildImportPlanInput): MarkdownImportPlan
     input.categories,
   )
 
-  const cover = firstString(data['cover']) ?? firstString(data['coverImage'])
+  // 键已被 lowerCaseKeys 转小写：coverImage -> coverimage（旧实现写成 coverImage 永远匹配不到）
+  const cover = firstString(data['cover']) ?? firstString(data['coverimage'])
   const coverImage = cover !== undefined && isOwnedMediaPath(cover) ? cover : undefined
+
+  const og = firstString(data['ogimage'])
+  let ogImage: string | undefined
+  if (og !== undefined) {
+    if (isOwnedMediaPath(og)) {
+      ogImage = og
+    } else {
+      warnings.push(`front matter 中的 ogImage「${og}」不是本站媒体地址，已忽略`)
+    }
+  }
 
   const publish = data['draft'] === true || data['published'] === false ? false : undefined
 
   return {
     title,
     summary,
+    metaDescription,
+    seoTitle,
+    slug,
     content: cleanExportedMarkdown(parsed.content),
     categoryId,
     tagIds,
     coverImage,
+    ogImage,
     publish,
     missingTags,
     missingCategories,
+    warnings,
   }
+}
+
+/**
+ * front matter 的 slug：合法时返回规范化（去空白 + 小写）后的值；
+ * 非法时不静默覆盖用户值，而是忽略并写入 warnings（留空由后端自动生成）。
+ */
+function parseSlug(value: FrontMatterValue | undefined, warnings: string[]): string | undefined {
+  const raw = firstString(value)
+  if (raw === undefined) return undefined
+
+  const normalized = normalizeSlug(raw)
+  if (!isValidSlug(normalized)) {
+    warnings.push(`front matter 中的 slug「${raw}」不合法，已忽略（留空将由后端自动生成）`)
+    return undefined
+  }
+  return normalized
 }
 
 function lowerCaseKeys(data: Record<string, FrontMatterValue>): Record<string, FrontMatterValue> {

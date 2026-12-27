@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { CollectionDetailPageModel } from '@/ui/contracts/pages'
+import { postPath } from '@/utils/seo'
 import PaperPageHead from '../components/PaperPageHead.vue'
 import { pad2, shortDate } from '../format'
 
@@ -67,7 +68,7 @@ function retry(): void {
           <span class="pp-reading-num" aria-hidden="true">{{ pad2(index + 1) }}</span>
 
           <div class="pp-reading-main">
-            <RouterLink :to="`/post/${post.id}`" class="pp-reading-title">
+            <RouterLink :to="postPath(post.slug)" class="pp-reading-title">
               {{ post.title }}
             </RouterLink>
             <p v-if="post.summary" class="pp-reading-summary">{{ post.summary }}</p>
@@ -78,7 +79,7 @@ function retry(): void {
             </p>
           </div>
 
-          <RouterLink :to="`/post/${post.id}`" class="pp-reading-read">阅读 →</RouterLink>
+          <RouterLink :to="postPath(post.slug)" class="pp-reading-read">阅读 →</RouterLink>
         </li>
       </ol>
 

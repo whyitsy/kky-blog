@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { PostListItemDto } from '@/types'
+import { categoryPath, postPath } from '@/utils/seo'
 
 /** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/浏览 + 标签。
  *
@@ -21,19 +22,22 @@ const publishDate = computed(() => {
 </script>
 
 <template>
-  <RouterLink :to="`/post/${post.id}`" class="post-card card">
+  <RouterLink :to="postPath(post.slug)" class="post-card card">
     <div class="cover">
       <img v-if="post.coverImage" :src="post.coverImage" :alt="post.title" loading="lazy" />
       <div v-else class="cover-placeholder cover-fallback" />
-      <!-- 分类：可点击，跳到该分类的筛选列表（用全局 .category-badge 与标签徽章区分） -->
+      <!-- 分类：跳到该分类的规范页（用全局 .category-badge 与标签徽章区分）；无 slug 时仅展示 -->
       <RouterLink
-        v-if="post.categoryId"
-        :to="{ path: '/posts', query: { categoryId: post.categoryId } }"
+        v-if="post.categoryId && post.categorySlug"
+        :to="categoryPath(post.categorySlug)"
         class="cover-category category-badge"
         @click.stop
       >
         {{ post.categoryName }}
       </RouterLink>
+      <span v-else-if="post.categoryName" class="cover-category category-badge">
+        {{ post.categoryName }}
+      </span>
     </div>
 
     <div class="card-body">

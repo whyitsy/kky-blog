@@ -1,34 +1,31 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { getPosts, searchPosts } from '@/api/posts'
-import { getCategories } from '@/api/categories'
-import { getTags } from '@/api/tags'
+import { postListPath } from '@/utils/seo'
 import type { PagedResult, PostListItemDto } from '@/types'
 import { useThemePage, type PostListPageModel } from '@/ui'
 
 /**
- * 文章列表数据控制器：按 keyword / tagId / categoryId / page 拉数据，
- * 并把「标题/篇数」归一化成页面模型（搜索、标签筛选、分类筛选共用同一套文案规则）。
+ * 文章列表 / 搜索结果数据控制器：只按 `keyword` 与 `page` 拉数据。
+ *
+ * 分类/标签筛选已迁移到各自的规范页（`/categories/{slug}`、`/tags/{slug}`），
+ * 旧 `?categoryId=` / `?tagId=` 不再作为公开入口读取（按裁定不做 301、不维护）。
+ * 搜索 `?keyword=` 保留，分页 `?page=N` 保留。
  */
 const route = useRoute()
-const router = useRouter()
 
 /** 当前主题提供的文章列表页组件 */
 const page = useThemePage('post-list')
 
 const result = ref<PagedResult<PostListItemDto> | null>(null)
 const loading = ref(true)
-const filterName = ref('')
 
-const keyword = computed(() => String(route.query.keyword ?? ''))
-const tagId = computed(() => String(route.query.tagId ?? ''))
-const categoryId = computed(() => String(route.query.categoryId ?? ''))
+const keyword = computed(() => String(route.query.keyword ?? '').trim())
 const pageNumber = computed(() => Math.max(1, Number(route.query.page) || 1))
 
 const headerTitle = computed(() => {
   if (keyword.value) return `搜索「${keyword.value}」`
-  if (filterName.value) return filterName.value
   return '文章列表'
 })
 
@@ -41,8 +38,6 @@ async function load() {
       result.value = await getPosts({
         page: pageNumber.value,
         pageSize: 12,
-        tagId: tagId.value || undefined,
-        categoryId: categoryId.value || undefined,
       })
     }
   } catch {
@@ -52,23 +47,9 @@ async function load() {
   }
 }
 
-async function resolveFilterName() {
-  filterName.value = ''
-  try {
-    if (tagId.value) {
-      const tag = (await getTags()).find((t) => t.id === tagId.value)
-      if (tag) filterName.value = `标签：${tag.name}`
-    } else if (categoryId.value) {
-      const cat = (await getCategories()).find((c) => c.id === categoryId.value)
-      if (cat) filterName.value = `分类：${cat.name}`
-    }
-  } catch {
-    /* 名称解析失败不阻塞列表 */
-  }
-}
-
-function goPage(nextPage: number) {
-  router.push({ query: { ...route.query, page: nextPage > 1 ? nextPage : undefined } })
+/** 第 N 页链接：保留搜索关键词，分页只带 page */
+function pageLink(nextPage: number) {
+  return postListPath({ keyword: keyword.value || undefined, page: nextPage })
 }
 
 const model = computed<PostListPageModel>(() => ({
@@ -76,19 +57,12 @@ const model = computed<PostListPageModel>(() => ({
   loading: loading.value,
   title: headerTitle.value,
   subtitle: result.value ? `共 ${result.value.total} 篇文章` : '',
-  goPage,
+  pageLink,
 }))
 
-watch([keyword, tagId, categoryId], () => {
-  resolveFilterName()
-  load()
-})
-watch(pageNumber, load)
+watch([keyword, pageNumber], load)
 
-onMounted(() => {
-  resolveFilterName()
-  load()
-})
+onMounted(load)
 </script>
 
 <template>
