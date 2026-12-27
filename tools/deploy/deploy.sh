@@ -264,8 +264,15 @@ cmd_update() {
 
 cmd_https() {
   local domain="${1:-}" email="${2:-}"
-  [ -n "$domain" ] || die "用法：deploy.sh https <域名> [邮箱]"
+  [ -n "$domain" ] || die "用法：deploy.sh https <规范域名> [邮箱]（例如 www.kkynet.site）"
   local port; port="$(listen_port)"
+  # 规范域名以 www. 开头时，同时配置裸域→www 的永久重定向。
+  # 裸域/ www 两个名字都要有 A 记录指向本机，否则 Caddy 申请证书会失败。
+  local apex=""
+  case "$domain" in
+    www.*) apex="${domain#www.}" ;;
+    *) printf '  ! 未检测到 www. 前缀：只配置 %s 一个站点；如需 apex→www，请以 www. 域名调用本命令\n' "$domain" >&2 ;;
+  esac
   step "配置 HTTPS：$domain → 127.0.0.1:$port"
 
   if ! command -v caddy >/dev/null 2>&1; then
@@ -281,28 +288,26 @@ cmd_https() {
   fi
 
   $SUDO mkdir -p /etc/caddy
-  if [ -n "$email" ]; then
-    $SUDO tee /etc/caddy/Caddyfile >/dev/null <<EOF
-{
-	email $email
-}
-
-$domain {
-	reverse_proxy 127.0.0.1:$port
-}
-EOF
-  else
-    $SUDO tee /etc/caddy/Caddyfile >/dev/null <<EOF
-$domain {
-	reverse_proxy 127.0.0.1:$port
-}
-EOF
-  fi
+  local caddyfile; caddyfile="$(mktemp)"
+  {
+    if [ -n "$email" ]; then
+      printf '{\n\temail %s\n}\n\n' "$email"
+    fi
+    printf '%s {\n\treverse_proxy 127.0.0.1:%s\n}\n' "$domain" "$port"
+    if [ -n "$apex" ]; then
+      printf '\n%s {\n\tredir https://%s{uri} permanent\n}\n' "$apex" "$domain"
+    fi
+  } > "$caddyfile"
+  $SUDO tee /etc/caddy/Caddyfile < "$caddyfile" >/dev/null
+  rm -f "$caddyfile"
 
   $SUDO caddy validate --config /etc/caddy/Caddyfile >/dev/null
   $SUDO systemctl reload caddy 2>/dev/null || $SUDO systemctl restart caddy
   ok "配置已生效（证书首次申请约 10~30 秒：journalctl -u caddy -f 看 certificate obtained successfully）"
   printf '    前提：%s 的 A 记录已指向本机，且防火墙/安全组放行 80 与 443\n' "$domain"
+  if [ -n "$apex" ]; then
+    printf '    apex→www：%s → https://%s（裸域同样需要 A 记录指向本机才能签发证书）\n' "$apex" "$domain"
+  fi
   printf '    注意：容器 nginx 只监听回环，反代之后"每 IP 限流"依赖 deploy/nginx.conf 的 realip 配置（改过它要重新构建 nginx 镜像）\n'
 }
 
