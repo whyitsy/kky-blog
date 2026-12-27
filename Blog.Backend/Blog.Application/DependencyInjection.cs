@@ -1,3 +1,4 @@
+using Blog.Application.Services.Analytics;
 using Blog.Application.Services.Auth;
 using Blog.Application.Services.Author;
 using Blog.Application.Services.Category;
@@ -22,6 +23,11 @@ namespace Blog.Application
             services.AddScoped<IExternalAuthService, ExternalAuthService>();
             services.AddScoped<IUserService, UserService>();
             services.AddScoped<ICollectionService, CollectionService>();
+
+            // 第一方匿名分析：采集、后台聚合查询、保留清理
+            services.AddScoped<IAnalyticsCollectService, AnalyticsCollectService>();
+            services.AddScoped<IAnalyticsAdminService, AnalyticsAdminService>();
+            services.AddScoped<AnalyticsRetentionService>();
 
             return services;
         }
