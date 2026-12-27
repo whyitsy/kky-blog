@@ -67,7 +67,12 @@ function retry(): void {
           <span class="pp-reading-num" aria-hidden="true">{{ pad2(index + 1) }}</span>
 
           <div class="pp-reading-main">
-            <RouterLink :to="`/post/${post.id}`" class="pp-reading-title">
+            <RouterLink
+              :to="`/post/${post.id}`"
+              class="pp-reading-title"
+              :data-post-id="post.id"
+              :data-post-slug="post.slug"
+            >
               {{ post.title }}
             </RouterLink>
             <p v-if="post.summary" class="pp-reading-summary">{{ post.summary }}</p>
@@ -78,7 +83,12 @@ function retry(): void {
             </p>
           </div>
 
-          <RouterLink :to="`/post/${post.id}`" class="pp-reading-read">阅读 →</RouterLink>
+          <RouterLink
+            :to="`/post/${post.id}`"
+            class="pp-reading-read"
+            :data-post-id="post.id"
+            :data-post-slug="post.slug"
+          >阅读 →</RouterLink>
         </li>
       </ol>
 

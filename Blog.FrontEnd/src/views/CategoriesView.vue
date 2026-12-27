@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getCategories } from '@/api/categories'
+import { trackPageReady } from '@/utils/analytics'
 import type { CategoryDto } from '@/types'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
 
@@ -14,6 +15,7 @@ const page = useThemePage('taxonomy')
 
 const categories = ref<CategoryDto[]>([])
 const loading = ref(true)
+let disposed = false
 
 onMounted(async () => {
   try {
@@ -25,7 +27,12 @@ onMounted(async () => {
     console.error('[categories] 加载分类列表失败：', e)
   } finally {
     loading.value = false
+    if (!disposed) trackPageReady({ routeName: 'categories', targetType: 'category' })
   }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
 })
 
 function goCategory(id: string) {

@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { getTags } from '@/api/tags'
+import { trackPageReady } from '@/utils/analytics'
 import type { TagDto } from '@/types'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
 
@@ -14,6 +15,7 @@ const page = useThemePage('taxonomy')
 
 const tags = ref<TagDto[]>([])
 const loading = ref(true)
+let disposed = false
 
 onMounted(async () => {
   try {
@@ -30,7 +32,12 @@ onMounted(async () => {
     console.error('[tags] 加载标签列表失败：', e)
   } finally {
     loading.value = false
+    if (!disposed) trackPageReady({ routeName: 'tags', targetType: 'tag' })
   }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
 })
 
 function goTag(id: string) {

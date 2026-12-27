@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { useSearchStore } from '@/stores/app'
 import { searchPosts } from '@/api/posts'
+import { createUuid, trackSearchResultClick, trackSearchSubmit } from '@/utils/analytics'
 import type { PostListItemDto } from '@/types'
 
 /**
@@ -19,18 +20,27 @@ const searched = ref(false)
 const inputRef = ref<HTMLInputElement>()
 
 let debounceTimer = 0
+/** 当前展示结果对应的搜索意图（searchId 在结果成功返回时生成，用于关联点击） */
+let activeSearch: { searchId: string; query: string; resultCount: number } | null = null
+/** 请求序号：关闭弹窗/重新输入后丢弃过期响应，避免过期结果触发重复上报 */
+let requestSeq = 0
 
 watch(
   () => search.open,
   async (open) => {
+    clearTimeout(debounceTimer)
+    activeSearch = null
+    requestSeq++
     if (open) {
       keyword.value = ''
       results.value = []
       searched.value = false
+      loading.value = false
       await nextTick()
       inputRef.value?.focus()
       document.body.style.overflow = 'hidden'
     } else {
+      loading.value = false
       document.body.style.overflow = ''
     }
   },
@@ -38,32 +48,64 @@ watch(
 
 watch(keyword, (kw) => {
   clearTimeout(debounceTimer)
-  if (!kw.trim()) {
+  // 关键词变化后旧请求的结果/上报一律作废（避免清空输入仍上报过期搜索）
+  requestSeq++
+  const trimmed = kw.trim()
+  if (!trimmed) {
     results.value = []
     searched.value = false
+    loading.value = false
+    activeSearch = null
     return
   }
-  debounceTimer = window.setTimeout(() => doSearch(kw.trim()), 300)
+  debounceTimer = window.setTimeout(() => void doSearch(trimmed), 300)
 })
 
 async function doSearch(kw: string) {
+  const seq = ++requestSeq
   loading.value = true
   try {
     const res = await searchPosts(kw, 1, 10)
+    if (seq !== requestSeq) return
     results.value = res.items
     searched.value = true
+    const searchId = createUuid()
+    activeSearch = { searchId, query: kw, resultCount: res.total }
+    trackSearchSubmit({
+      searchId,
+      query: kw,
+      resultCount: res.total,
+      source: 'search-modal',
+    })
   } catch {
+    if (seq !== requestSeq) return
     results.value = []
     searched.value = true
+    activeSearch = null
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
-function goPost(id: string) {
+function goPost(post: PostListItemDto, index: number) {
+  if (activeSearch) {
+    trackSearchResultClick({
+      searchId: activeSearch.searchId,
+      postId: post.id,
+      position: index + 1,
+      query: activeSearch.query,
+      resultCount: activeSearch.resultCount,
+    })
+  }
   search.hide()
-  router.push(`/post/${id}`)
+  router.push(`/post/${post.id}`)
 }
+
+onBeforeUnmount(() => {
+  clearTimeout(debounceTimer)
+  requestSeq++
+  activeSearch = null
+})
 
 function highlight(text: string): string {
   const kw = keyword.value.trim()
@@ -120,10 +162,10 @@ function formatDate(iso: string | null) {
             <p v-else-if="!keyword.trim()" class="hint">输入关键词，模糊匹配全部文章</p>
 
             <button
-              v-for="post in results"
+              v-for="(post, index) in results"
               :key="post.id"
               class="result-item"
-              @click="goPost(post.id)"
+              @click="goPost(post, index)"
             >
               <span class="result-title" v-html="highlight(post.title)" />
               <span class="result-summary" v-html="highlight(post.summary)" />

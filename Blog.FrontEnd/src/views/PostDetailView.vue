@@ -5,6 +5,7 @@ import { getPostDetail } from '@/api/posts'
 import { isNotFoundError } from '@/api/http'
 import { renderMarkdown } from '@/utils/markdown'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
+import { isUuid, trackPageReady } from '@/utils/analytics'
 import { useSiteStore } from '@/stores/site'
 import type { PostDetailDto } from '@/types'
 import { useThemePage, type PostDetailPageModel, type TocItem } from '@/ui'
@@ -29,6 +30,10 @@ const toc = ref<TocItem[]>([])
 const activeHeading = ref('')
 const readProgress = ref(0)
 
+/** 请求序号：快速切换文章时忽略旧请求；卸载后不再上报 */
+let loadSeq = 0
+let disposed = false
+
 /**
  * 给渲染后的 `<h2>/<h3>` 依次补 `id="heading-N"`。
  *
@@ -52,20 +57,33 @@ const renderedContent = computed(() => {
 })
 
 async function load(id: string) {
+  const seq = ++loadSeq
   loading.value = true
   notFound.value = false
   loadFailed.value = false
   post.value = null
   try {
-    post.value = await getPostDetail(id)
+    const data = await getPostDetail(id)
+    if (seq !== loadSeq || disposed) return
+    post.value = data
 
     // 异步回来时可能已经切到别的页面：只有仍停在同一条详情路由上才覆盖标题，
     // 否则会把新页面的标题又改回上一篇文章。
     if (route.name === 'post-detail' && String(route.params.id ?? '') === id) {
-      document.title = `${post.value.title} - ${site.config?.siteName || DEFAULT_SITE_NAME}`
+      document.title = `${data.title} - ${site.config?.siteName || DEFAULT_SITE_NAME}`
+      // 数据就绪后上报 page_view（带文章 id/slug）；后续路由改为 slug 时仍以文章数据为准
+      const routeParam = String(route.params.id ?? '')
+      const targetSlug = data.slug || (routeParam && !isUuid(routeParam) ? routeParam : null)
+      trackPageReady({
+        routeName: 'post-detail',
+        targetType: 'post',
+        targetId: data.id,
+        targetSlug,
+      })
     }
     buildToc()
   } catch (e) {
+    if (seq !== loadSeq || disposed) return
     // 只有真正的「不存在」（业务码 4040 / 裸 404）才是 404 页；
     // 服务端故障与网络异常要说成加载失败，不能误导用户以为文章没了。
     if (isNotFoundError(e)) {
@@ -75,7 +93,7 @@ async function load(id: string) {
       console.error('[post-detail] 加载文章失败：', e)
     }
   } finally {
-    loading.value = false
+    if (seq === loadSeq) loading.value = false
   }
 }
 
@@ -152,7 +170,11 @@ onMounted(() => {
   load(String(route.params.id))
   window.addEventListener('scroll', onScroll, { passive: true })
 })
-onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+onBeforeUnmount(() => {
+  disposed = true
+  loadSeq++
+  window.removeEventListener('scroll', onScroll)
+})
 
 function formatDate(iso: string | null) {
   if (!iso) return ''

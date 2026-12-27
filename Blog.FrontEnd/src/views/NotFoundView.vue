@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, onMounted, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { trackPageReady } from '@/utils/analytics'
 import { useThemePage, type NotFoundPageModel } from '@/ui'
 
 /**
@@ -9,6 +10,13 @@ import { useThemePage, type NotFoundPageModel } from '@/ui'
 const route = useRoute()
 const router = useRouter()
 const page = useThemePage('not-found')
+
+// 404 是公开路由；catch-all 记录可能在路径变化时复用组件，因此监听 route.path
+function reportPageReady() {
+  trackPageReady({ routeName: 'not-found', targetType: 'other' })
+}
+onMounted(reportPageReady)
+watch(() => route.path, reportPageReady)
 
 // 不存在的路径在地址栏里也展示出来，便于排查（此前是静默重定向首页）
 const model = computed<NotFoundPageModel>(() => ({

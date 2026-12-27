@@ -93,7 +93,12 @@ function goPage(page: number): void {
               <span v-if="item.categoryName" class="pp-post-cat">{{ item.categoryName }}</span>
               <span>{{ item.viewCount }} 阅读</span>
             </p>
-            <RouterLink :to="`/post/${item.id}`" class="pp-post-title">{{ item.title }}</RouterLink>
+            <RouterLink
+              :to="`/post/${item.id}`"
+              class="pp-post-title"
+              :data-post-id="item.id"
+              :data-post-slug="item.slug"
+            >{{ item.title }}</RouterLink>
             <p v-if="item.summary" class="pp-post-summary">{{ item.summary }}</p>
           </div>
         </li>

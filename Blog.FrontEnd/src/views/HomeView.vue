@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { getPosts } from '@/api/posts'
 import { getTags } from '@/api/tags'
 import { getCollections } from '@/api/collections'
+import { trackPageReady } from '@/utils/analytics'
 import type {
   CollectionDto,
   PagedResult,
@@ -25,6 +26,10 @@ const page = useThemePage('home')
 const result = ref<PagedResult<PostListItemDto> | null>(null)
 const loading = ref(true)
 
+/** 请求序号：翻页/路由复用可能并发触发 load，只有最后一次请求允许写结果与上报 */
+let loadSeq = 0
+let disposed = false
+
 /** 侧栏数据：热门标签 + 精选专栏（只拉一次，失败按空列表处理） */
 const tags = ref<TagDto[]>([])
 const collections = ref<CollectionDto[]>([])
@@ -39,13 +44,23 @@ async function loadSidebar() {
 }
 
 async function load(pageNumber: number) {
+  const seq = ++loadSeq
   loading.value = true
   try {
-    result.value = await getPosts({ page: pageNumber, pageSize: 12 })
+    const res = await getPosts({ page: pageNumber, pageSize: 12 })
+    if (seq !== loadSeq) return
+    result.value = res
   } catch {
+    if (seq !== loadSeq) return
     result.value = null
   } finally {
-    loading.value = false
+    if (seq === loadSeq) {
+      loading.value = false
+      if (!disposed) {
+        // 数据就绪后上报 page_view；同一路径 30 秒内去重与离页由 lifecycle 统一处理
+        trackPageReady({ routeName: 'home', targetType: 'home' })
+      }
+    }
   }
 }
 
@@ -69,6 +84,11 @@ watch(
 onMounted(() => {
   void load(Math.max(1, Number(route.query.page) || 1))
   void loadSidebar()
+})
+
+onBeforeUnmount(() => {
+  disposed = true
+  loadSeq++
 })
 </script>
 

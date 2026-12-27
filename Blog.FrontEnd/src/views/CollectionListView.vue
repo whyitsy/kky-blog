@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getCollections } from '@/api/collections'
+import { trackPageReady } from '@/utils/analytics'
 import type { CollectionDto } from '@/types'
 import { useThemePage, type CollectionListPageModel } from '@/ui'
 
@@ -11,6 +12,7 @@ const page = useThemePage('collection-list')
 
 const collections = ref<CollectionDto[]>([])
 const loading = ref(true)
+let disposed = false
 
 async function load() {
   loading.value = true
@@ -23,10 +25,17 @@ async function load() {
     console.error('[collections] 加载专栏列表失败：', e)
   } finally {
     loading.value = false
+    if (!disposed) {
+      trackPageReady({ routeName: 'collections', targetType: 'collection' })
+    }
   }
 }
 
 onMounted(load)
+
+onBeforeUnmount(() => {
+  disposed = true
+})
 
 const model = computed<CollectionListPageModel>(() => ({
   collections: collections.value,

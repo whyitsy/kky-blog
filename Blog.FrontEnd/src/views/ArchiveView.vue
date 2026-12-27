@@ -1,6 +1,7 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getArchives } from '@/api/posts'
+import { trackPageReady } from '@/utils/analytics'
 import type { ArchiveGroupDto } from '@/types'
 import {
   useThemePage,
@@ -17,6 +18,7 @@ const page = useThemePage('archive')
 
 const groups = ref<ArchiveGroupDto[]>([])
 const loading = ref(true)
+let disposed = false
 
 onMounted(async () => {
   try {
@@ -28,7 +30,12 @@ onMounted(async () => {
     console.error('[archives] 加载归档失败：', e)
   } finally {
     loading.value = false
+    if (!disposed) trackPageReady({ routeName: 'archive', targetType: 'archive' })
   }
+})
+
+onBeforeUnmount(() => {
+  disposed = true
 })
 
 const total = computed(() => groups.value.reduce((sum, g) => sum + g.items.length, 0))
@@ -47,6 +54,7 @@ const years = computed<ArchiveYearModel[]>(() => {
       month: group.month,
       items: group.items.map((item) => ({
         id: item.id,
+        slug: item.slug,
         title: item.title,
         dateLabel: dayOf(item.publishedAt),
         publishedAt: item.publishedAt,

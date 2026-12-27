@@ -70,6 +70,12 @@ const router = createRouter({
           component: () => import('@/views/CollectionDetailView.vue'),
           meta: { title: '专栏' },
         },
+        {
+          path: 'privacy',
+          name: 'privacy',
+          component: () => import('@/views/PrivacyView.vue'),
+          meta: { title: '隐私与统计' },
+        },
         // 404 放在公开站布局内：主题化后的 404 也能带导航/页脚（主题的 not-found 页面）
         {
           path: ':pathMatch(.*)*',
