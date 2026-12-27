@@ -354,19 +354,19 @@ export function createAppRouter(options: CreateAppRouterOptions): Router {
     const auth = useAuthStore(pinia)
 
     // 本地已知过期：先记下「这次是因为过期」，再清干净。
-    const wasExpired = auth.isExpired
+    const wasExpired = auth.isExpired()
     if (wasExpired) {
       auth.clear()
     }
 
     // 仅未登录可访问（登录页）：已登录则送回各自首页
-    if (to.meta.guestOnly && auth.isAuthenticated) {
+    if (to.meta.guestOnly && auth.isAuthenticated()) {
       return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
     }
 
     if (!to.meta.requiresAuth) return true
 
-    if (!auth.isAuthenticated) {
+    if (!auth.isAuthenticated()) {
       // 只有一个登录页：无论是 /admin 还是 /me 都回到它，登录后按角色落地
       return {
         name: 'login',

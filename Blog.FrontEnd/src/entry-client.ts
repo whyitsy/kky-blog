@@ -73,7 +73,7 @@ const auth = useAuthStore(pinia)
 // 由视图在数据就绪时上报一次 page_view（不会因 SSR 重复）。
 installAnalytics(router, {
   enabled: resolveAnalyticsEnabled(import.meta.env.VITE_ANALYTICS_ENABLED, import.meta.env.PROD),
-  isAuthenticated: () => auth.isAuthenticated,
+  isAuthenticated: () => auth.isAuthenticated(),
 })
 
 app.use(router)
@@ -84,10 +84,18 @@ configureHttp({
   onUnauthorized: () => {
     // 已经在登录页时不要跳转，否则会把「密码错误」提示冲掉
     const onLoginPage = router.currentRoute.value.meta.guestOnly === true
+    const hadSession = Boolean(auth.token)
     auth.clear()
     if (!onLoginPage) {
       const returnUrl = router.currentRoute.value.fullPath
-      void router.replace({ name: 'login', query: returnUrl !== '/' ? { returnUrl } : {} })
+      void router.replace({
+        name: 'login',
+        query: {
+          ...(returnUrl !== '/' ? { returnUrl } : {}),
+          // 请求 401 通常意味着 token 已过期/被服务端作废；给登录页一个明确解释
+          ...(hadSession ? { reason: 'expired' } : {}),
+        },
+      })
     }
   },
 })
