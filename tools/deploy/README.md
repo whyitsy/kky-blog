@@ -184,7 +184,7 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | 更新后 502 | `update` 已自动 `restart nginx`；若是手工 `docker compose up -d` 重建了 webapi/ssr，必须自己重启 nginx —— 它在启动时缓存了上游 IP，不会重新解析 |
 | 公开页 502 / SSR 不可用 | Nginx 对 SSR 上游失败**不回落 SPA**（避免 200 空壳），直接返回 502；`deploy.sh status` 看 `/ssr` 一行（容器内 `docker compose exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>r.text()).then(console.log)"`）；`docker compose logs ssr` 看渲染/上游 API 错误 |
 | SSR 启动失败 `SITE_PUBLIC_BASE_URL 未配置或非法` | 生产要求 `.env` 的 `SITE_PUBLIC_BASE_URL=https://www.kkynet.site`（不得 localhost/http）；本地整栈默认开发模式允许 `http://localhost:8080` |
-| SSR 上游 API 限流 / 429 | 需 WebApi 支持内部服务令牌（`SSR_INTERNAL_TOKEN` → `X-SSR-Internal-Token`）与独立限流桶；`.env` 由 `deploy.sh init/update` 自动生成 token，WebApi 侧配置需同步启用 |
+| SSR 上游 API 限流 / 429 | `SSR_INTERNAL_TOKEN` 同时注入 SSR 与 WebApi（`Ssr__InternalToken`）：SSR 请求带 `X-SSR-Internal-Token`，公开只读 GET/HEAD 免除按 IP 限流；`.env` 由 `deploy.sh init/update` 自动生成。若 429 仍出现，检查两侧 token 是否同值、WebApi 是否已重启到新版本 |
 | `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里那两行；`update` 会自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
 | 更新"成功"了但功能没变 | compose 可能因"配置没变"没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |

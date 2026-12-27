@@ -210,7 +210,7 @@ DEEPSEEK_BASE_URL=https://api.deepseek.com
 DEEPSEEK_MODEL=deepseek-chat
 # 第一方分析无 Cookie 回退 ID 的 HMAC 密钥
 ANALYTICS_VISITOR_HASH_SECRET=$analytics
-# SSR 内部服务令牌：有值时 SSR→WebApi 携带 X-SSR-Internal-Token（WebApi 侧支持后生效）
+# SSR 内部服务令牌：SSR→WebApi 携带 X-SSR-Internal-Token；WebApi 校验后免除公开只读 GET/HEAD 限流
 SSR_INTERNAL_TOKEN=$ssr_token
 # 只监听回环，对外由宿主机 Caddy 终结 TLS 再转发
 HTTP_PORT=127.0.0.1:8080

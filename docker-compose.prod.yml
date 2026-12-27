@@ -31,6 +31,7 @@ services:
       # 生产必须显式配置；缺失时让 compose 直接失败，而不是悄悄用 localhost/开发密钥。
       Site__PublicBaseUrl: ${SITE_PUBLIC_BASE_URL:?SITE_PUBLIC_BASE_URL 未设置（生产应填 https://www.kkynet.site）}
       Analytics__VisitorHashSecret: ${ANALYTICS_VISITOR_HASH_SECRET:?ANALYTICS_VISITOR_HASH_SECRET 未设置（至少 32 字节随机值）}
+      Ssr__InternalToken: ${SSR_INTERNAL_TOKEN:?SSR_INTERNAL_TOKEN 未设置（deploy.sh init/update 会自动生成）}
       DeepSeek__ApiKey: ${DEEPSEEK_API_KEY:-}
       DeepSeek__BaseUrl: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DeepSeek__Model: ${DEEPSEEK_MODEL:-deepseek-chat}
@@ -43,7 +44,7 @@ services:
       NODE_ENV: production
       SITE_PUBLIC_BASE_URL: ${SITE_PUBLIC_BASE_URL:?SITE_PUBLIC_BASE_URL 未设置（生产应填 https://www.kkynet.site）}
       SSR_API_BASE: http://webapi:8080
-      SSR_INTERNAL_TOKEN: ${SSR_INTERNAL_TOKEN:-}
+      SSR_INTERNAL_TOKEN: ${SSR_INTERNAL_TOKEN:?SSR_INTERNAL_TOKEN 未设置（deploy.sh init/update 会自动生成）}
 
   nginx:
     image: ${NGINX_IMAGE:?NGINX_IMAGE 未设置（deploy.sh update 会写进 .env）}
