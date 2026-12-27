@@ -32,6 +32,14 @@ let chart: ChartInstance | null = null
 let observer: ResizeObserver | null = null
 let disposed = false
 let applied = false
+/**
+ * 上次 resize 时的容器尺寸。
+ * ResizeObserver 在 observe() 后会立刻回调一次（尺寸并未变化）；此时若直接调用
+ * chart.resize()，ECharts 会把首屏刚启动的初始动画直接收束到终态 —— 表现为
+ * “图表没有入场动画”。因此只有尺寸真的变化时才 resize。
+ */
+let lastWidth = 0
+let lastHeight = 0
 
 function applyOption(option: EChartsCoreOption): void {
   if (!chart || disposed) return
@@ -50,16 +58,29 @@ function resize(): void {
   if (chart && !disposed) chart.resize()
 }
 
+function resizeIfNeeded(): void {
+  if (!chart || disposed || !target.value) return
+  const width = target.value.clientWidth
+  const height = target.value.clientHeight
+  if (Math.abs(width - lastWidth) < 1 && Math.abs(height - lastHeight) < 1) return
+  lastWidth = width
+  lastHeight = height
+  resize()
+}
+
 onMounted(async () => {
   try {
     const { loadECharts } = await import('./echartsLoader')
     const mod = await loadECharts()
     if (disposed || !target.value) return
     chart = mod.init(target.value, undefined, { renderer: 'canvas' })
+    // 记录初始化时 ECharts 实际测得的尺寸，供 ResizeObserver 判断“是否真的变了”
+    lastWidth = target.value.clientWidth
+    lastHeight = target.value.clientHeight
     applyOption(props.option)
     ready.value = true
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => resize())
+      observer = new ResizeObserver(() => resizeIfNeeded())
       observer.observe(target.value)
     }
   } catch {
