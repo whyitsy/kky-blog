@@ -3,6 +3,7 @@ using Blog.Application.Services.Author;
 using Blog.Application.Services.Category;
 using Blog.Application.Services.Collection;
 using Blog.Application.Services.Post;
+using Blog.Application.Services.Seo;
 using Blog.Application.Services.Site;
 using Blog.Application.Services.Tag;
 using Microsoft.Extensions.DependencyInjection;
@@ -22,6 +23,8 @@ namespace Blog.Application
             services.AddScoped<IExternalAuthService, ExternalAuthService>();
             services.AddScoped<IUserService, UserService>();
             services.AddScoped<ICollectionService, CollectionService>();
+            services.AddScoped<ISeoService, SeoService>();
+            services.AddScoped<ISeoBackfillService, SeoBackfillService>();
 
             return services;
         }

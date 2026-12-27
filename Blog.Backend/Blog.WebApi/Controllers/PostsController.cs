@@ -1,4 +1,5 @@
 using Blog.Application.Common;
+using Blog.Application.Common.Exceptions;
 using Blog.Application.Services.Post;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -61,6 +62,20 @@ namespace Blog.WebApi.Controllers
         {
             var detail = await _posts.GetDetailAsync(id, cancellationToken)
                 ?? throw new Application.Common.Exceptions.BusinessException("文章不存在", ErrorCodes.NotFound);
+            return ApiResponse<PostDetailDto>.Ok(detail);
+        }
+
+        /// <summary>
+        /// 按 slug 取公开文章详情（**只读、不计数**，不写任何分析事件）。
+        /// 供 SSR/公开页使用；草稿、未发布、已删除与不存在统一 404（不暴露存在性）。
+        /// 旧 GUID 路径仅保留上面的 <c>GET /api/posts/{id}</c> 给后台/内部使用；
+        /// 公开页面的 <c>/post/{guid}</c> 不由本 API 处理，也不做 301。
+        /// </summary>
+        [HttpGet("by-slug/{slug}")]
+        public async Task<ApiResponse<PostDetailDto>> GetDetailBySlug(string slug, CancellationToken cancellationToken)
+        {
+            var detail = await _posts.GetDetailBySlugAsync(slug, cancellationToken)
+                ?? throw new BusinessException("文章不存在", ErrorCodes.NotFound);
             return ApiResponse<PostDetailDto>.Ok(detail);
         }
 

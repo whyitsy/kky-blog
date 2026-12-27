@@ -70,6 +70,7 @@ namespace Blog.Infrastructure.Persistence.Repositories
                         .Select(l => new CollectionPostItemDto(
                             l.PostId,
                             l.Post!.Title,
+                            l.Post.Slug,
                             l.Post.Summary,
                             l.Post.CoverImage,
                             l.Post.PublishedAt,

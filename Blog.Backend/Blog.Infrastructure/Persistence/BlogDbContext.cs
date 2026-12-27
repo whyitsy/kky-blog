@@ -74,12 +74,18 @@ namespace Blog.Infrastructure.Persistence
             {
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.Slug).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.SeoTitle).HasMaxLength(200);
+                entity.Property(e => e.MetaDescription).HasMaxLength(300);
+                entity.Property(e => e.OgImage).HasMaxLength(500);
                 entity.Property(e => e.Content).IsRequired();
                 entity.Property(e => e.Summary).HasMaxLength(200);
                 entity.Property(e => e.CoverImage).HasMaxLength(500);
                 entity.HasIndex(e => e.PublishedAt);                 // 列表页按发布时间排序
                 entity.HasIndex(e => e.CategoryId);                 // 按分类过滤
                 entity.HasIndex(e => new { e.IsDeleted, e.PublishedAt });
+                // slug 唯一（过滤软删除：软删后允许复用）；迁移中先回填再建此索引
+                entity.HasIndex(e => e.Slug).IsUnique().HasFilter("\"IsDeleted\" = false");
 
                 entity.HasOne(e => e.Author)
                       .WithMany(a => a.Posts)
@@ -209,8 +215,10 @@ namespace Blog.Infrastructure.Persistence
             {
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.Slug).IsRequired().HasMaxLength(200);
                 // 过滤唯一索引：软删除后允许重建同名标签
                 entity.HasIndex(e => e.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
+                entity.HasIndex(e => e.Slug).IsUnique().HasFilter("\"IsDeleted\" = false");
                 entity.HasQueryFilter(e => !e.IsDeleted);
             });
 
@@ -218,7 +226,9 @@ namespace Blog.Infrastructure.Persistence
             {
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Name).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.Slug).IsRequired().HasMaxLength(200);
                 entity.HasIndex(e => e.Name).IsUnique().HasFilter("\"IsDeleted\" = false");
+                entity.HasIndex(e => e.Slug).IsUnique().HasFilter("\"IsDeleted\" = false");
                 entity.HasQueryFilter(e => !e.IsDeleted);
             });
 

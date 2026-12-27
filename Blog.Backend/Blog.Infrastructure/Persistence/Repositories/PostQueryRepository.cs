@@ -1,6 +1,7 @@
 using Blog.Application.Common;
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Post;
+using Blog.Application.Services.Seo;
 using Blog.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 
@@ -135,11 +136,13 @@ namespace Blog.Infrastructure.Persistence.Repositories
             p => new PostCardDto(
                 p.Id,
                 p.Title,
+                p.Slug,
                 p.Summary,
                 p.CoverImage,
                 p.CategoryId,
                 p.Category != null ? p.Category.Name : null,
-                p.Tags.Select(t => new TagBriefDto(t.Id, t.Name)).ToList(),
+                p.Category != null ? p.Category.Slug : null,
+                p.Tags.Select(t => new TagBriefDto(t.Id, t.Name, t.Slug)).ToList(),
                 p.CollectionLinks
                     .OrderBy(l => l.SortOrder)
                     .Select(l => new CollectionBriefDto(l.CollectionId, l.Collection!.Title, l.Collection.Slug))
@@ -152,30 +155,83 @@ namespace Blog.Infrastructure.Persistence.Repositories
             return await _context.Posts
                 .AsNoTracking()
                 .Where(p => p.Id == id)
-                .Select(p => new PostDetailDto(
-                    p.Id,
-                    p.Title,
-                    p.Content,
-                    p.Summary,
-                    p.CoverImage,
-                    p.CategoryId,
-                    p.Category != null ? p.Category.Name : null,
-                    p.Tags.Select(t => new TagBriefDto(t.Id, t.Name)).ToList(),
-                    p.CollectionLinks
-                        .OrderBy(l => l.SortOrder)
-                        .Select(l => new CollectionBriefDto(l.CollectionId, l.Collection!.Title, l.Collection.Slug))
-                        .ToList(),
-                    p.AuthorId ?? Guid.Empty,
-                    p.Author != null ? p.Author.Name : null,
-                    p.Author != null ? p.Author.Avatar : null,
-                    p.CreatedByUserId,
-                    p.PublishedAt,
-                    p.UpdatedAt,
-                    p.ViewCount,
-                    p.WordCount,
-                    p.Version))
+                .Select(ProjectDetail())
                 .FirstOrDefaultAsync(cancellationToken);
         }
+
+        /// <summary>按 slug 取已发布文章详情（公开只读；草稿/软删返回 null）</summary>
+        public async Task<PostDetailDto?> GetDetailBySlugAsync(string slug, CancellationToken cancellationToken = default)
+        {
+            return await _context.Posts
+                .AsNoTracking()
+                .Where(p => p.Slug == slug && p.PublishedAt != null)
+                .Select(ProjectDetail())
+                .FirstOrDefaultAsync(cancellationToken);
+        }
+
+        /// <summary>sitemap/RSS 用的已发布文章（不含正文；草稿/软删被过滤）</summary>
+        public async Task<List<SeoPostEntryDto>> GetPublishedForSeoAsync(int? take, CancellationToken cancellationToken = default)
+        {
+            IQueryable<SeoPostEntryDto> query = _context.Posts
+                .AsNoTracking()
+                .Where(p => p.PublishedAt != null && p.Slug != "")
+                .OrderByDescending(p => p.PublishedAt)
+                .ThenByDescending(p => p.Id)
+                .Select(p => new SeoPostEntryDto(
+                    p.Id,
+                    p.Title,
+                    p.Slug,
+                    p.Summary,
+                    p.PublishedAt,
+                    p.UpdatedAt));
+
+            if (take.HasValue)
+                query = query.Take(take.Value);
+
+            return await query.ToListAsync(cancellationToken);
+        }
+
+        /// <summary>slug 回填候选（全部未软删文章，由应用层按 fallback 形态过滤）</summary>
+        public async Task<List<SlugBackfillCandidate>> GetSlugBackfillCandidatesAsync(
+            CancellationToken cancellationToken = default)
+        {
+            return await _context.Posts
+                .AsNoTracking()
+                .OrderBy(p => p.CreatedAt)
+                .ThenBy(p => p.Id)
+                .Select(p => new SlugBackfillCandidate(p.Id, p.Slug, p.Title))
+                .ToListAsync(cancellationToken);
+        }
+
+        /// <summary>详情投影（Id 路径与 slug 路径共用，避免字段漂移）</summary>
+        private static System.Linq.Expressions.Expression<Func<Post, PostDetailDto>> ProjectDetail() =>
+            p => new PostDetailDto(
+                p.Id,
+                p.Title,
+                p.Slug,
+                p.Content,
+                p.Summary,
+                p.CoverImage,
+                p.SeoTitle,
+                p.MetaDescription,
+                p.OgImage,
+                p.CategoryId,
+                p.Category != null ? p.Category.Name : null,
+                p.Category != null ? p.Category.Slug : null,
+                p.Tags.Select(t => new TagBriefDto(t.Id, t.Name, t.Slug)).ToList(),
+                p.CollectionLinks
+                    .OrderBy(l => l.SortOrder)
+                    .Select(l => new CollectionBriefDto(l.CollectionId, l.Collection!.Title, l.Collection.Slug))
+                    .ToList(),
+                p.AuthorId ?? Guid.Empty,
+                p.Author != null ? p.Author.Name : null,
+                p.Author != null ? p.Author.Avatar : null,
+                p.CreatedByUserId,
+                p.PublishedAt,
+                p.UpdatedAt,
+                p.ViewCount,
+                p.WordCount,
+                p.Version);
 
         public async Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default)
         {
@@ -183,7 +239,7 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .Where(p => p.PublishedAt != null)
                 .OrderByDescending(p => p.PublishedAt)
-                .Select(p => new { p.Id, p.Title, PublishedAt = p.PublishedAt!.Value })
+                .Select(p => new { p.Id, p.Title, p.Slug, PublishedAt = p.PublishedAt!.Value })
                 .ToListAsync(cancellationToken);
 
             return published
@@ -193,7 +249,7 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .Select(g => new ArchiveGroupDto(
                     g.Key.Year,
                     g.Key.Month,
-                    g.Select(p => new ArchiveItemDto(p.Id, p.Title, p.PublishedAt)).ToList()))
+                    g.Select(p => new ArchiveItemDto(p.Id, p.Title, p.Slug, p.PublishedAt)).ToList()))
                 .ToList();
         }
 

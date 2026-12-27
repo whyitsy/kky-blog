@@ -1,5 +1,6 @@
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Auth;
+using Blog.Application.Services.Seo;
 using Blog.Domain.IRepository;
 using Blog.Infrastructure.Caching;
 using Blog.Infrastructure.Diagnostics;
@@ -11,6 +12,7 @@ using Blog.Infrastructure.Persistence.Repositories;
 using Blog.Infrastructure.RateLimiting;
 using Blog.Infrastructure.Security;
 using Blog.Infrastructure.Security.ExternalAuth;
+using Blog.Infrastructure.Seo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -108,6 +110,17 @@ namespace Blog.Infrastructure
             // 都要读一次账号，只为校验存在性 / IsActive / TokenVersion。
             // 缓存 5 分钟 + 写路径主动失效，见 ICurrentUserCache 的说明。
             services.AddScoped<ICurrentUserCache, CurrentUserCache>();
+
+            // ---------------------------------------------------------------- SEO
+            // 站点规范域名（Site:PublicBaseUrl）：不存数据库，生产由环境变量注入，
+            // 启动校验见 Program.cs（缺失/非法直接失败，禁止生成 localhost 链接）。
+            services.Configure<SiteOptions>(configuration.GetSection(SiteOptions.SectionName));
+
+            // DeepSeek slug 生成：未配置 Key 时走确定性 fallback，不发起任何网络请求。
+            services.Configure<DeepSeekOptions>(configuration.GetSection(DeepSeekOptions.SectionName));
+            services.AddHttpClient(DeepSeekSlugGenerator.HttpClientName);
+            services.AddScoped<ISlugGenerator, DeepSeekSlugGenerator>();
+
             // 多实例 + 无 Redis 属于危险配置：限流阈值会被放大到实例数倍。
             // 在启动期显式校验并直接失败，而不是运行期静默降级。
             DeploymentGuard.Validate(configuration);

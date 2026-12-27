@@ -42,5 +42,12 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .Where(p => p.Id == postId)
                 .ExecuteUpdateAsync(s => s.SetProperty(p => p.ViewCount, p => p.ViewCount + 1), cancellationToken);
         }
+
+        /// <summary>slug 唯一性检查（全局查询过滤器自动排除软删；与过滤唯一索引语义一致）</summary>
+        public async Task<bool> ExistsBySlugAsync(string slug, Guid? excludeId = null, CancellationToken cancellationToken = default)
+        {
+            return await _context.Posts.AnyAsync(
+                p => p.Slug == slug && (!excludeId.HasValue || p.Id != excludeId.Value), cancellationToken);
+        }
     }
 }

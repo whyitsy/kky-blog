@@ -13,6 +13,11 @@ namespace Blog.Application.Services.Site
         List<string> HeroBackgrounds,
         List<string> ContentBackgrounds,
         DateTimeOffset? FoundingDate,
+        string? SiteDescription,
+        string? SiteDefaultOgImage,
+        string? SiteVerificationGoogle,
+        string? SiteVerificationBing,
+        string? SiteVerificationBaidu,
         Dictionary<string, int> Versions
     );
 

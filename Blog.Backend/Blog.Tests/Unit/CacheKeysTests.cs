@@ -42,6 +42,30 @@ public sealed class CacheKeysTests
         Assert.EndsWith(":-", CacheKeys.PostArchives);
     }
 
+    /// <summary>按 slug 的公开只读详情键属于文章前缀（随文章变更一起失效），且与计数详情键不同</summary>
+    [Fact]
+    public void 按slug详情键在文章前缀下且独立于Id详情键()
+    {
+        var id = Guid.NewGuid();
+        Assert.StartsWith(CacheKeys.PostsPrefix, CacheKeys.PostDetailBySlug("hello-world"));
+        Assert.NotEqual(CacheKeys.PostDetail(id), CacheKeys.PostDetailBySlug("hello-world"));
+    }
+
+    /// <summary>sitemap/RSS/robots 键在 SEO 前缀下、版本段同源，且缓存键包含规范域名</summary>
+    [Fact]
+    public void Seo键在统一前缀下_版本同源_并区分规范域名()
+    {
+        var version = ExtractVersion(CacheKeys.PostList(new PostQueryRequest()));
+        var sitemapA = CacheKeys.Sitemap("https://a.example");
+        var sitemapB = CacheKeys.Sitemap("https://b.example");
+
+        Assert.StartsWith(CacheKeys.SeoPrefix, sitemapA);
+        Assert.Contains($":v{version}:", sitemapA);
+        Assert.NotEqual(sitemapA, sitemapB);
+        Assert.StartsWith(CacheKeys.SeoPrefix, CacheKeys.Rss("https://a.example"));
+        Assert.StartsWith(CacheKeys.SeoPrefix, CacheKeys.Robots("https://a.example"));
+    }
+
     private static string ExtractVersion(string key)
     {
         var match = Regex.Match(key, ":v(\\d+):");
