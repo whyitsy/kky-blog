@@ -110,6 +110,9 @@ namespace Blog.Infrastructure
 
             // 令牌桶限流：Redis 分布式桶 + 内存降级桶（规则见 appsettings RateLimit 节）
             services.Configure<RateLimitOptions>(configuration.GetSection(RateLimitOptions.SectionName));
+            // SSR 内部只读调用令牌（B11）：只有令牌匹配的公开 GET/HEAD 才免除按 IP 限流。
+            // 生产由环境变量 Ssr__InternalToken（.env: SSR_INTERNAL_TOKEN）注入；未配置时不启用豁免。
+            services.Configure<SsrOptions>(configuration.GetSection(SsrOptions.SectionName));
             services.AddSingleton<RedisTokenBucketLimiter>();
             services.AddSingleton<InMemoryTokenBucketLimiter>();
 

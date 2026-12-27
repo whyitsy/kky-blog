@@ -3,6 +3,8 @@ using Blog.Application.Interfaces;
 using Blog.Infrastructure.RateLimiting;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Blog.WebApi.Middleware
@@ -28,12 +30,21 @@ namespace Blog.WebApi.Middleware
         public async Task InvokeAsync(
             HttpContext context,
             IOptions<RateLimitOptions> options,
+            IOptions<SsrOptions> ssrOptions,
             RedisTokenBucketLimiter redisLimiter,
             InMemoryTokenBucketLimiter memoryLimiter,
             IClientInfo clientInfo)
         {
             var config = options.Value;
             if (!config.Enabled || !context.Request.Path.StartsWithSegments("/api"))
+            {
+                await _next(context);
+                return;
+            }
+
+            // SSR 内部只读调用：与读者共用按 IP 桶会被误伤（SSR 预取 → 429 → 整站 5xx）。
+            // 只有公开 GET/HEAD + 令牌匹配才豁免；POST/后台/认证接口仍正常限流。
+            if (IsTrustedSsrReadRequest(context.Request, ssrOptions.Value.InternalToken))
             {
                 await _next(context);
                 return;
@@ -82,6 +93,34 @@ namespace Blog.WebApi.Middleware
 
             context.Response.Headers["X-RateLimit-Remaining"] = result.Remaining.ToString();
             await _next(context);
+        }
+
+        /// <summary>
+        /// 是否为可免除限流的 SSR 内部只读请求（B11）。
+        /// 条件：已配置非空令牌 + 方法为 GET/HEAD + 请求头 <c>X-SSR-Internal-Token</c> 单值且
+        /// 与配置等长、常量时间相等 + 路径不属于 /api/admin、/api/auth
+        /// （令牌即使泄露，也不能绕过后台/认证读取的限流）。非 /api 路径本就不受限流影响。
+        /// </summary>
+        internal static bool IsTrustedSsrReadRequest(HttpRequest request, string? configuredToken)
+        {
+            if (string.IsNullOrWhiteSpace(configuredToken)) return false;
+            if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return false;
+
+            if (request.Path.StartsWithSegments("/api/admin", StringComparison.OrdinalIgnoreCase)
+                || request.Path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (!request.Headers.TryGetValue(SsrOptions.InternalTokenHeaderName, out var values)
+                || values.Count != 1)
+                return false;
+
+            var provided = values.ToString();
+            if (provided.Length == 0) return false;
+
+            // 常量时间比较：令牌长度不同也直接返回 false（不泄露差异位置）。
+            var expected = Encoding.UTF8.GetBytes(configuredToken.Trim());
+            var actual = Encoding.UTF8.GetBytes(provided.Trim());
+            return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
         }
 
         /// <summary>按配置顺序匹配第一条规则（命中即停，因此专用规则必须排在通用规则之前）。</summary>
