@@ -295,6 +295,11 @@ namespace Blog.Infrastructure.Persistence
                 entity.HasIndex(e => new { e.TargetType, e.TargetId, e.OccurredAt });
                 entity.HasIndex(e => new { e.VisitorId, e.OccurredAt });
                 entity.HasIndex(e => e.SearchId).HasFilter("\"SearchId\" IS NOT NULL");
+
+                // ViewCount 物化游标：只有尚未计入的“文章打开”事件（page_view + post + 非机器人）需要扫描。
+                entity.Property(e => e.ViewCountApplied).IsRequired().HasDefaultValue(false);
+                entity.HasIndex(e => new { e.EventType, e.TargetType, e.ViewCountApplied })
+                    .HasFilter("\"ViewCountApplied\" = false AND \"EventType\" = 'page_view' AND \"TargetType\" = 'post'");
             });
 
             // 乐观锁：Version 为整数并发令牌（跨数据库）。

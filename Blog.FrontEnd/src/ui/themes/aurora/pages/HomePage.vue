@@ -99,7 +99,7 @@ function scrollToList() {
               <dd>{{ site.stats.categoryCount }} / {{ site.stats.tagCount }}</dd>
             </div>
             <div class="stat">
-              <dt>总浏览</dt>
+              <dt>总阅读</dt>
               <dd>{{ formatCount(site.stats.totalViews) }}</dd>
             </div>
             <div class="stat">

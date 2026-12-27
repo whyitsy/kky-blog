@@ -54,6 +54,18 @@ namespace Blog.Application.Interfaces
         /// <summary>保留清理任务运行间隔（分钟）</summary>
         public int RetentionIntervalMinutes { get; set; } = 360;
 
+        /// <summary>
+        /// 是否运行文章打开次数的物化任务（A06/B12）：从已接受的 page_view 事件周期累加到 Posts.ViewCount。
+        /// 集成测试默认关闭，避免后台任务与测试用例抢改数据；生产默认开启。
+        /// </summary>
+        public bool ViewCountMaterializerEnabled { get; set; } = true;
+
+        /// <summary>文章打开计数物化间隔（秒）</summary>
+        public int ViewCountMaterializerIntervalSeconds { get; set; } = 60;
+
+        /// <summary>一次物化最多处理的事件数</summary>
+        public int ViewCountMaterializerBatchSize { get; set; } = 500;
+
         /// <summary>聚合查询缓存 TTL（秒，1–5 分钟量级）</summary>
         public int CacheTtlSeconds { get; set; } = 120;
 
@@ -116,6 +128,10 @@ namespace Blog.Application.Interfaces
             RetentionDays = RetentionDays > 0 ? RetentionDays : 730;
             RetentionBatchSize = RetentionBatchSize > 0 ? RetentionBatchSize : 5000;
             RetentionIntervalMinutes = RetentionIntervalMinutes > 0 ? RetentionIntervalMinutes : 360;
+            ViewCountMaterializerIntervalSeconds = ViewCountMaterializerIntervalSeconds > 0
+                ? ViewCountMaterializerIntervalSeconds : 60;
+            ViewCountMaterializerBatchSize = ViewCountMaterializerBatchSize > 0
+                ? ViewCountMaterializerBatchSize : 500;
             CacheTtlSeconds = CacheTtlSeconds > 0 ? CacheTtlSeconds : 120;
             MaxRangeDays = MaxRangeDays > 0 ? MaxRangeDays : 365;
             MaxPageSize = MaxPageSize > 0 ? MaxPageSize : 100;

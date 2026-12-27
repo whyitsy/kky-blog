@@ -148,6 +148,11 @@ namespace Blog.Infrastructure.Persistence.Migrations
                         .HasMaxLength(100)
                         .HasColumnType("character varying(100)");
 
+                    b.Property<bool>("ViewCountApplied")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("boolean")
+                        .HasDefaultValue(false);
+
                     b.Property<Guid?>("ViewId")
                         .HasColumnType("uuid");
 
@@ -167,6 +172,9 @@ namespace Blog.Infrastructure.Persistence.Migrations
                     b.HasIndex("EventType", "OccurredAt");
 
                     b.HasIndex("VisitorId", "OccurredAt");
+
+                    b.HasIndex("EventType", "TargetType", "ViewCountApplied")
+                        .HasFilter("\"ViewCountApplied\" = false AND \"EventType\" = 'page_view' AND \"TargetType\" = 'post'");
 
                     b.HasIndex("TargetType", "TargetId", "OccurredAt");
 

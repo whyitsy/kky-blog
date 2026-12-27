@@ -104,5 +104,12 @@ namespace Blog.Domain.Entities
 
         /// <summary>事件特有字段（白名单校验后的 JSON；jsonb）</summary>
         public string? Properties { get; set; }
+
+        /// <summary>
+        /// 该事件的“文章打开”是否已经计入 <c>Posts.ViewCount</c>（A06/B12：由后台任务周期物化）。
+        /// 非文章 page_view 事件永远保持 false 且不参与处理；只有 page_view + target_type=post
+        /// 的事件会被 PostViewCountMaterializer 在事务中标记并累加，避免重复计数。
+        /// </summary>
+        public bool ViewCountApplied { get; set; }
     }
 }

@@ -29,7 +29,7 @@ const statsItems = computed(() => {
     { label: '建站天数', value: `${s.siteDays} 天` },
     { label: '文章', value: `${s.totalPosts} 篇` },
     { label: '总字数', value: formatWords(s.totalWords) },
-    { label: '总浏览', value: formatViews(s.totalViews) },
+    { label: '总阅读', value: formatViews(s.totalViews) },
   ]
 })
 

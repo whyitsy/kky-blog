@@ -4,7 +4,7 @@ import { RouterLink } from 'vue-router'
 import type { PostListItemDto } from '@/types'
 import { categoryPath, postPath } from '@/utils/seo'
 
-/** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/浏览 + 标签。
+/** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/阅读 + 标签。
  *
  * 首页和文章列表页共用同一套尺寸（3 列栅格）：封面 16:9、标题 18px（最多两行）、
  * 摘要 15px，卡片宽度由所在容器决定 —— 首页容器更宽，单卡也就比列表页略大一点。

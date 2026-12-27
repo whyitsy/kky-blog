@@ -56,7 +56,7 @@ namespace Blog.WebApi.Controllers
             return ApiResponse<PagedResult<PostCardDto>>.Ok(result);
         }
 
-        /// <summary>文章详情（自动累计浏览次数）</summary>
+        /// <summary>文章详情（只读；浏览计数由埋点事件周期物化，不再随 GET 自增）</summary>
         [HttpGet("{id:guid}")]
         public async Task<ApiResponse<PostDetailDto>> GetDetail(Guid id, CancellationToken cancellationToken)
         {
@@ -81,8 +81,7 @@ namespace Blog.WebApi.Controllers
 
         /// <summary>
         /// 文章详情（**不计数**）：供管理端/编辑器取数据用。
-        /// 与 GET /api/posts/{id} 的区别是**不会**让浏览量 +1，
-        /// 避免「后台点一次编辑就 +1」污染统计。
+        /// 与 GET /api/posts/{id} 相同，读取不会改变 ViewCount；
         /// 需要登录（编辑器场景），且未发布文章仍受草稿权限保护。
         /// </summary>
         [HttpGet("{id:guid}/readonly")]

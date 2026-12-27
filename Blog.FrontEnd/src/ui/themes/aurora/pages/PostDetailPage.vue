@@ -99,7 +99,7 @@ defineProps<{ model: PostDetailPageModel }>()
             <span class="meta-sep">·</span>
             <span>{{ model.readMinutes }} 分钟阅读</span>
             <span class="meta-sep">·</span>
-            <span>{{ model.post.viewCount }} 次浏览</span>
+            <span>{{ model.post.viewCount }} 次阅读</span>
           </div>
         </div>
       </header>

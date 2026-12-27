@@ -69,6 +69,10 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
                 // 限流本身另有专门验证（见 docs 中的 curl 记录）。
                 ["RateLimit:Enabled"] = "false",
 
+                // ViewCount 物化任务默认开启；集成测试手动调用 materializer 验证，避免后台任务
+                // 与用例并发修改 Posts.ViewCount / AnalyticsEvents.ViewCountApplied。
+                ["Analytics:ViewCountMaterializerEnabled"] = "false",
+
                 // ⚠️ 缓存必须与开发环境**隔离**，否则会出现极难排查的跨运行污染。
                 //
                 // 为什么必须隔离：测试库每次运行都是新建的 GUID 库（干净），

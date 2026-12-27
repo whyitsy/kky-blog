@@ -82,16 +82,17 @@ namespace Blog.Application.Services.Post
         }
 
         /// <summary>
-        /// 详情（**计数**）：每次调用浏览量 +1。用于公开文章页。
+        /// 详情（只读）。A06/B12 裁定后，公开读取不再在 GET 时自增 ViewCount：
+        /// 浏览计数由埋点事件经 <c>PostViewCountMaterializer</c> 周期物化，避免刷新/爬虫直接污染计数。
         /// </summary>
         public Task<PostDetailDto?> GetDetailAsync(Guid id, CancellationToken cancellationToken = default) =>
-            GetDetailInternalAsync(id, countView: true, cancellationToken);
+            GetDetailInternalAsync(id, cancellationToken);
 
         /// <summary>
-        /// 详情（**不计数**）：管理端/编辑页取数据用，避免后台操作污染浏览量。
+        /// 详情（只读）：管理端/编辑页取数据用；与 GetDetailAsync 当前行为一致，保留独立语义。
         /// </summary>
         public Task<PostDetailDto?> GetDetailReadonlyAsync(Guid id, CancellationToken cancellationToken = default) =>
-            GetDetailInternalAsync(id, countView: false, cancellationToken);
+            GetDetailInternalAsync(id, cancellationToken);
 
         /// <summary>
         /// 按 slug 取详情（**公开只读、不计数**）：供 SSR/爬虫/公开页读取。
@@ -116,7 +117,7 @@ namespace Blog.Application.Services.Post
             return detail is { PublishedAt: not null } ? detail : null;
         }
 
-        private async Task<PostDetailDto?> GetDetailInternalAsync(Guid id, bool countView, CancellationToken cancellationToken)
+        private async Task<PostDetailDto?> GetDetailInternalAsync(Guid id, CancellationToken cancellationToken)
         {
             var detail = await _cache.GetOrCreateAsync(
                 CacheKeys.PostDetail(id),
@@ -131,14 +132,10 @@ namespace Blog.Application.Services.Post
             if (!detail.PublishedAt.HasValue && !CanReadUnpublished(detail))
                 throw new BusinessException("文章不存在", ErrorCodes.NotFound);
 
-            if (!countView) return detail;
-
-            // 浏览量：DB 原子自增（跳过乐观锁，避免高频访问产生并发冲突），同步刷新缓存值
-            await _posts.IncrementViewCountAsync(id);
-            var updated = detail with { ViewCount = detail.ViewCount + 1 };
-            await _cache.SetAsync(CacheKeys.PostDetail(id), updated, DetailCacheTtl, cancellationToken);
-
-            return updated;
+            // 注意：这里**不再**自增 ViewCount。旧行为会让每个 GET（含爬虫/刷新/SSR 预取）
+            // 都污染计数，且与事件口径冲突。A06：切换日前的值保留为历史基线；
+            // 之后的“文章打开”由 AnalyticsEvents 经 PostViewCountMaterializer 周期累加。
+            return detail;
         }
 
         public async Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default)

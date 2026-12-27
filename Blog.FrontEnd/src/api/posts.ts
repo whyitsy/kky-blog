@@ -24,7 +24,10 @@ export function getPosts(query: PostQuery): Promise<PagedResult<PostListItemDto>
   })
 }
 
-/** 公开详情：**会**让浏览量 +1，用于读者看的文章页 */
+/**
+ * 按 id 取文章详情（**只读、不计数**）。公开文章页已改用按 slug 的 getPostBySlug；
+ * 按 id 版本保留给内部/兼容调用。ViewCount 由服务端事件周期物化，GET 不再自增。
+ */
 export function getPostDetail(id: string): Promise<PostDetailDto> {
   return get(`/api/posts/${id}`)
 }
@@ -38,8 +41,8 @@ export function getPostBySlug(slug: string): Promise<PostDetailDto> {
 }
 
 /**
- * 只读详情：**不会**让浏览量 +1，供管理端/编辑器取数据（含 version）用。
- * 需要登录。用于修掉「后台点一次编辑就 +1」造成的浏览量失真。
+ * 只读详情（与 getPostDetail 一致，同样不计数），供管理端/编辑器取数据（含 version）用。
+ * 需要登录，未发布文章受草稿权限保护。
  */
 export function getPostDetailReadonly(id: string): Promise<PostDetailDto> {
   return get(`/api/posts/${id}/readonly`)

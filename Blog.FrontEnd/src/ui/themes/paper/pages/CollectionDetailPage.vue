@@ -80,7 +80,7 @@ function retry(): void {
             <p class="pp-reading-meta">
               <time :datetime="post.publishedAt ?? undefined">{{ shortDate(post.publishedAt) }}</time>
               <span aria-hidden="true">·</span>
-              <span>{{ post.viewCount }} 次浏览</span>
+              <span>{{ post.viewCount }} 次阅读</span>
             </p>
           </div>
 

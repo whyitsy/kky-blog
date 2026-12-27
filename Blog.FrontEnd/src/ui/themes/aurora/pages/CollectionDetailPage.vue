@@ -63,7 +63,7 @@ function fmtDate(iso: string | null) {
               <div class="post-meta">
                 <span>{{ fmtDate(p.publishedAt) }}</span>
                 <span>·</span>
-                <span>{{ p.viewCount }} 次浏览</span>
+                <span>{{ p.viewCount }} 次阅读</span>
               </div>
             </div>
             <RouterLink

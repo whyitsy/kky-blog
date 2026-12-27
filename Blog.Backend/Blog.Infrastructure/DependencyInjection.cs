@@ -82,6 +82,8 @@ namespace Blog.Infrastructure
             services.AddScoped<IClientInfo, ClientInfo>();
             services.AddSingleton<IIpGeoLocator>(sp => CreateGeoLocator(sp, configuration));
             services.AddHostedService<AnalyticsRetentionHostedService>();
+            services.AddScoped<PostViewCountMaterializer>();
+            services.AddHostedService<PostViewCountHostedService>();
 
             // 缓存：Cache:Enabled 总开关 + Cache:Provider 选择 Memory / Redis
             services.Configure<CacheOptions>(configuration.GetSection(CacheOptions.SectionName));

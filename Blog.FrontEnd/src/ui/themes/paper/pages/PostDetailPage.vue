@@ -100,7 +100,7 @@ function retry(): void {
         <div class="pp-article-byline">
           <span class="pp-byline-author">{{ post.authorName }}</span>
           <span class="pp-byline-meta">{{ model.publishedLabel }} 刊发</span>
-          <span class="pp-byline-meta">{{ post.viewCount }} 次浏览</span>
+          <span class="pp-byline-meta">{{ post.viewCount }} 次阅读</span>
         </div>
 
         <div v-if="post.tags.length || post.collections.length" class="pp-article-taxonomy">

@@ -284,10 +284,10 @@ public sealed class SeoSlugTests
         // ViewCount 必须没有变化（by-slug 不计数、不写分析事件）
         Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
 
-        // 对照：旧 Id 接口仍然计数（行为保持不变，切换留给后续 ViewCount 任务）
+        // 对照：旧 Id GET 也不再计数（A06 已切换：计数只来自事件物化，不再由 GET 自增）
         var byId = await _api.CallAsync<SeoPostDetail>(HttpMethod.Get, $"/api/posts/{published.Id}");
         Assert.Equal(HttpStatusCode.OK, byId.Status);
-        Assert.Equal(1, await ViewCountInDatabaseAsync(published.Id));
+        Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
 
         // 再按 slug 读两次，仍然不计数
         for (var i = 0; i < 2; i++)
@@ -295,7 +295,7 @@ public sealed class SeoSlugTests
             var bySlug = await _api.CallAsync<SeoPostDetail>(HttpMethod.Get, $"/api/posts/by-slug/{publishedSlug}");
             Assert.Equal(HttpStatusCode.OK, bySlug.Status);
         }
-        Assert.Equal(1, await ViewCountInDatabaseAsync(published.Id));
+        Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
 
         // 草稿：匿名与管理员都通过公开 slug 接口读不到（404，不暴露存在性）
         var anonDraft = await _api.CallAsync<SeoPostDetail>(HttpMethod.Get, $"/api/posts/by-slug/{draftSlug}");
