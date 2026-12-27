@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getArchives } from '@/api/posts'
+import { postPath } from '@/utils/seo'
 import { trackPageReady } from '@/utils/analytics'
 import type { ArchiveGroupDto } from '@/types'
 import {
@@ -55,6 +56,7 @@ const years = computed<ArchiveYearModel[]>(() => {
       items: group.items.map((item) => ({
         id: item.id,
         slug: item.slug,
+        to: postPath(item.slug),
         title: item.title,
         dateLabel: dayOf(item.publishedAt),
         publishedAt: item.publishedAt,

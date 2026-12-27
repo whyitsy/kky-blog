@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 import type { TaxonomyItemModel, TaxonomyPageModel } from '@/ui/contracts/pages'
 import PaperPageHead from '../components/PaperPageHead.vue'
 import { pad2 } from '../format'
@@ -27,9 +28,6 @@ function isHeavy(item: TaxonomyItemModel): boolean {
   return maxCount.value > 0 && item.count === maxCount.value
 }
 
-function select(id: string): void {
-  props.model.onSelect(id)
-}
 </script>
 
 <template>
@@ -58,29 +56,28 @@ function select(id: string): void {
 
     <!-- 标签：加权词云（字号 = 文章数的平方根映射） -->
     <div v-else-if="model.kind === 'tag'" class="pp-cloud">
-      <button
+      <RouterLink
         v-for="item in model.items"
         :key="item.id"
-        type="button"
+        :to="item.to"
         class="pp-cloud-item"
         :class="{ 'is-heavy': isHeavy(item) }"
         :style="{ fontSize: sizeFor(item) }"
-        @click="select(item.id)"
       >
         {{ item.name }}
         <sup class="pp-cloud-count">{{ item.count }}</sup>
-      </button>
+      </RouterLink>
     </div>
 
     <!-- 分类：编号 + 点线引导 + 文章数的索引表 -->
     <ol v-else class="pp-category-list">
       <li v-for="(item, index) in model.items" :key="item.id" class="pp-category-row">
-        <button type="button" class="pp-category-btn" @click="select(item.id)">
+        <RouterLink :to="item.to" class="pp-category-btn">
           <span class="pp-category-num">{{ pad2(index + 1) }}</span>
           <span class="pp-category-name">{{ item.name }}</span>
           <span class="pp-category-dots" aria-hidden="true" />
           <span class="pp-category-count">{{ item.count }} 篇</span>
-        </button>
+        </RouterLink>
       </li>
     </ol>
   </div>
@@ -98,6 +95,7 @@ function select(id: string): void {
 
 .pp-cloud-item {
   position: relative;
+  display: inline-block;
   padding: 2px 0;
   font-family: var(--font-serif);
   font-weight: 400;

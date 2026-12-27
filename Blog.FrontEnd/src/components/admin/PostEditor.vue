@@ -7,6 +7,14 @@ import { importRemoteImage, uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
 import { buildImportPlan } from '@/utils/markdownImport'
 import { localizeMarkdownImages } from '@/utils/markdownImageImport'
+import {
+  isOwnedMediaPath,
+  metaDescriptionHint,
+  normalizeSlug,
+  postPath,
+  seoTitleHint,
+  slugInputError,
+} from '@/utils/seo'
 import { useAuthStore } from '@/stores/auth'
 import type { CategoryDto, CollectionDto, PostDetailDto, PostPayload, TagDto } from '@/types'
 
@@ -34,6 +42,13 @@ const categoryId = ref<string | null>(null)
 const selectedTagIds = ref<string[]>([])
 const selectedCollectionIds = ref<string[]>([])
 const publish = ref(true)
+
+// URL 与 SEO 字段（slug 留空由后端生成 / 编辑时保留原值；SEO 字段可空）
+const slug = ref('')
+const seoTitle = ref('')
+const metaDescription = ref('')
+const ogImage = ref('')
+const uploadingOgImage = ref(false)
 
 const auth = useAuthStore()
 
@@ -85,6 +100,10 @@ function syncFromInitial() {
     selectedTagIds.value = []
     selectedCollectionIds.value = []
     publish.value = true
+    slug.value = ''
+    seoTitle.value = ''
+    metaDescription.value = ''
+    ogImage.value = ''
     return
   }
   title.value = props.initial.title
@@ -95,6 +114,10 @@ function syncFromInitial() {
   selectedTagIds.value = props.initial.tags.map((t) => t.id)
   // 一篇文章可属于多个专栏
   selectedCollectionIds.value = (props.initial.collections ?? []).map((c) => c.id)
+  slug.value = props.initial.slug ?? ''
+  seoTitle.value = props.initial.seoTitle ?? ''
+  metaDescription.value = props.initial.metaDescription ?? ''
+  ogImage.value = props.initial.ogImage ?? ''
 }
 
 watch(() => props.initial, syncFromInitial, { immediate: false })
@@ -121,7 +144,32 @@ const titleError = computed(() => {
   return ''
 })
 const contentError = computed(() => (content.value.trim() ? '' : '内容不能为空'))
-const formValid = computed(() => !titleError.value && !contentError.value)
+const slugError = computed(() => slugInputError(slug.value))
+const seoTitleState = computed(() => seoTitleHint(seoTitle.value))
+const metaDescriptionState = computed(() => metaDescriptionHint(metaDescription.value))
+const ogImageError = computed(() => {
+  const value = ogImage.value.trim()
+  if (!value) return ''
+  return isOwnedMediaPath(value) ? '' : 'OG 图只允许使用本站上传的图片（地址须以 /api/files/ 开头）'
+})
+const normalizedSlug = computed(() => normalizeSlug(slug.value))
+const publicPath = computed(() => (normalizedSlug.value ? postPath(normalizedSlug.value) : ''))
+const slugHint = computed(() => {
+  const rule = '仅小写字母、数字与中划线（大写会被服务端转为小写）。'
+  if (props.mode === 'edit') {
+    return `${rule}留空保留当前 slug；修改会改变公开链接 ${publicPath.value || '/post/{slug}'}，旧地址不做 301。`
+  }
+  return `${rule}留空由后端自动生成（DeepSeek，失败回退 post-{短id}）；创建后仍可在编辑页修改。`
+})
+const formValid = computed(
+  () =>
+    !titleError.value &&
+    !contentError.value &&
+    !slugError.value &&
+    !seoTitleState.value.invalid &&
+    !metaDescriptionState.value.invalid &&
+    !ogImageError.value,
+)
 
 /**
  * 封面上传。刻意**不提供 URL 输入框**：封面地址会被直接放进 <img src>，
@@ -145,6 +193,28 @@ async function onPickCover(event: Event) {
     inlineError.value = e instanceof Error ? e.message : '封面上传失败'
   } finally {
     uploadingCover.value = false
+    input.value = ''
+  }
+}
+
+/** OG 分享图上传：与封面一样只允许上传（服务端 MediaPath 白名单兜底） */
+async function onPickOgImage(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    inlineError.value = '请选择图片文件'
+    input.value = ''
+    return
+  }
+  uploadingOgImage.value = true
+  inlineError.value = ''
+  try {
+    ogImage.value = await uploadFile(file)
+  } catch (e) {
+    inlineError.value = e instanceof Error ? e.message : 'OG 图上传失败'
+  } finally {
+    uploadingOgImage.value = false
     input.value = ''
   }
 }
@@ -250,7 +320,7 @@ async function importMarkdownFile(file: File) {
     if (
       props.mode === 'edit' &&
       content.value.trim() &&
-      !window.confirm('导入会覆盖当前正文（以及文件里写明的标题、摘要等），继续？')
+      !window.confirm('导入会覆盖当前正文（以及文件里写明的标题、摘要、SEO 字段等），继续？')
     ) {
       return
     }
@@ -298,6 +368,11 @@ async function importMarkdownFile(file: File) {
 
     if (plan.title !== undefined) title.value = plan.title
     if (plan.summary !== undefined) summary.value = plan.summary
+    if (plan.seoTitle !== undefined) seoTitle.value = plan.seoTitle
+    if (plan.metaDescription !== undefined) metaDescription.value = plan.metaDescription
+    if (plan.slug !== undefined) slug.value = plan.slug
+    if (plan.ogImage !== undefined) ogImage.value = plan.ogImage
+    if (plan.warnings.length > 0) notices.push(...plan.warnings)
     content.value = plan.content
     if (plan.coverImage !== undefined) coverImage.value = plan.coverImage
     if (plan.publish !== undefined) publish.value = plan.publish
@@ -428,6 +503,12 @@ function submit() {
     collectionIds: [...selectedCollectionIds.value],
     publish: props.mode === 'create' ? publish.value : undefined,
     version: props.initial?.version,
+    // 留空（''）时：新建由后端生成 slug；编辑保留原 slug（后端语义）
+    slug: normalizedSlug.value,
+    // 编辑时传空字符串表示清空；新建时 null 归一化为未填
+    seoTitle: seoTitle.value.trim(),
+    metaDescription: metaDescription.value.trim(),
+    ogImage: ogImage.value.trim(),
   }
   emit('save', payload)
 }
@@ -593,14 +674,126 @@ function submit() {
       </div>
     </div>
 
+    <!-- URL 与 SEO：slug 与文章级 SEO 字段（都可空；留空时后端按回退规则处理） -->
+    <section class="pe-seo">
+      <header class="pe-seo-head">
+        <h3 class="pe-seo-title">URL 与 SEO</h3>
+        <p class="hint">
+          留空不会阻止保存：slug 由后端自动生成（编辑时保留原值），SEO 标题/Meta
+          描述缺省回退文章标题/摘要，OG 图缺省回退封面或站点默认图。
+        </p>
+      </header>
+
+      <label class="field">
+        <span class="field-label">Slug（URL 地址）</span>
+        <input
+          v-model="slug"
+          class="input"
+          type="text"
+          maxlength="200"
+          autocomplete="off"
+          spellcheck="false"
+          placeholder="如 hello-world；留空自动生成"
+        />
+        <small v-if="slugError" class="hint-error">{{ slugError }}</small>
+        <small v-else class="hint">{{ slugHint }}</small>
+        <small v-if="!slugError && publicPath" class="hint">
+          公开地址预览：<code>{{ publicPath }}</code>
+        </small>
+      </label>
+
+      <label class="field">
+        <span class="field-label">SEO 标题</span>
+        <input
+          v-model="seoTitle"
+          class="input"
+          type="text"
+          maxlength="200"
+          placeholder="可选：搜索结果与分享标题；留空回退文章标题"
+        />
+        <small
+          :class="
+            seoTitleState.invalid
+              ? 'hint-error'
+              : seoTitleState.warning
+                ? 'hint-warn'
+                : 'hint'
+          "
+        >
+          {{ seoTitleState.text }}
+        </small>
+      </label>
+
+      <label class="field">
+        <span class="field-label">Meta 描述</span>
+        <textarea
+          v-model="metaDescription"
+          class="textarea"
+          rows="3"
+          maxlength="300"
+          placeholder="可选：搜索结果与分享摘要；留空由标题/摘要自动回退"
+        />
+        <small
+          :class="
+            metaDescriptionState.invalid
+              ? 'hint-error'
+              : metaDescriptionState.warning
+                ? 'hint-warn'
+                : 'hint'
+          "
+        >
+          {{ metaDescriptionState.text }}
+        </small>
+      </label>
+
+      <div class="field">
+        <span class="field-label">OG 图（社交分享图）</span>
+        <div class="seo-og-row">
+          <input
+            v-model="ogImage"
+            class="input"
+            type="text"
+            maxlength="200"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="/api/files/...（留空回退封面或站点默认图）"
+          />
+          <label class="btn btn-sm">
+            {{ uploadingOgImage ? '上传中...' : ogImage ? '更换图片' : '上传图片' }}
+            <input
+              type="file"
+              :accept="ACCEPT_IMAGE"
+              hidden
+              :disabled="uploadingOgImage"
+              @change="onPickOgImage"
+            />
+          </label>
+          <button
+            v-if="ogImage"
+            type="button"
+            class="btn btn-sm btn-ghost"
+            :disabled="uploadingOgImage"
+            @click="ogImage = ''"
+          >
+            移除
+          </button>
+        </div>
+        <small v-if="ogImageError" class="hint-error">{{ ogImageError }}</small>
+        <small v-else class="hint">
+          只允许本站上传的图片（地址须以 /api/files/ 开头）；不填时回退为封面图 / 站点默认分享图
+        </small>
+      </div>
+    </section>
+
     <div class="field">
       <span class="field-label">正文 <em class="required">*</em> · Markdown · 约 {{ readMinutes }} 分钟阅读</span>
       <textarea v-model="content" class="textarea content-input" rows="14" placeholder="支持 Markdown：## 标题、- 列表、```代码块``` 等" />
       <small v-if="contentError" class="hint-error">{{ contentError }}</small>
       <small v-else class="hint">{{ wordCount }} 字</small>
       <small class="hint">
-        支持 front matter：title / summary / description / tags / category / cover / draft；
-        管理员导入时会自动创建缺失的标签与分类
+        支持 front matter：title / summary / description / slug / seoTitle / metaDescription / ogImage /
+        tags / category / cover / draft；description 同时作为 Meta 描述，摘要保留 summary → description → excerpt
+        回退；管理员导入时会自动创建缺失的标签与分类
       </small>
       <small class="hint">
         正文里的在线图片（语雀 CDN、站外）会自动下载并转存到本站；本地相对路径图片在导入后可选文件夹上传
@@ -616,7 +809,11 @@ function submit() {
 
     <footer class="panel-actions">
       <button type="button" class="btn btn-ghost" :disabled="saving" @click="emit('cancel')">取消</button>
-      <button type="submit" class="btn btn-primary" :disabled="!formValid || saving || uploadingCover || busyImporting">
+      <button
+        type="submit"
+        class="btn btn-primary"
+        :disabled="!formValid || saving || uploadingCover || uploadingOgImage || busyImporting"
+      >
         {{ saving ? '保存中...' : mode === 'create' ? '创建' : '保存修改' }}
       </button>
     </footer>
@@ -667,6 +864,38 @@ function submit() {
 
 .local-images span {
   flex: 1 1 260px;
+}
+
+.pe-seo {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.pe-seo-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.pe-seo-title {
+  font: var(--text-h3);
+  font-size: 16px;
+  color: var(--text-strong);
+}
+
+.seo-og-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.seo-og-row .input {
+  flex: 1 1 320px;
+  min-width: 0;
 }
 
 .content-input {

@@ -29,7 +29,8 @@ const router = createRouter({
       children: [
         { path: '', name: 'home', component: () => import('@/views/HomeView.vue') },
         {
-          path: 'post/:id',
+          // 公开文章统一使用规范 slug 地址；旧 /post/{guid} 不再作为公开页面（不做 301）
+          path: 'post/:slug',
           name: 'post-detail',
           component: () => import('@/views/PostDetailView.vue'),
           meta: { title: '文章' },
@@ -41,9 +42,21 @@ const router = createRouter({
           meta: { title: '标签' },
         },
         {
+          path: 'tags/:slug',
+          name: 'tag-detail',
+          component: () => import('@/views/TaxonomyDetailView.vue'),
+          meta: { title: '标签' },
+        },
+        {
           path: 'categories',
           name: 'categories',
           component: () => import('@/views/CategoriesView.vue'),
+          meta: { title: '分类' },
+        },
+        {
+          path: 'categories/:slug',
+          name: 'category-detail',
+          component: () => import('@/views/TaxonomyDetailView.vue'),
           meta: { title: '分类' },
         },
         {

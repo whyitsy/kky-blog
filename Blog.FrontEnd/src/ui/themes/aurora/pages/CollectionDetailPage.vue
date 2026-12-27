@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import type { CollectionDetailPageModel } from '@/ui/contracts/pages'
+import { postPath } from '@/utils/seo'
 import PostDetailSkeleton from '@/ui/components/skeleton/PostDetailSkeleton.vue'
 import StateNotice from '../components/StateNotice.vue'
 
@@ -53,7 +54,7 @@ function fmtDate(iso: string | null) {
             <span class="order">{{ index + 1 }}</span>
             <div class="post-main">
               <RouterLink
-                :to="`/post/${p.id}`"
+                :to="postPath(p.slug)"
                 class="post-title"
                 :data-post-id="p.id"
                 :data-post-slug="p.slug"
@@ -66,7 +67,7 @@ function fmtDate(iso: string | null) {
               </div>
             </div>
             <RouterLink
-              :to="`/post/${p.id}`"
+              :to="postPath(p.slug)"
               class="link read-link"
               :data-post-id="p.id"
               :data-post-slug="p.slug"

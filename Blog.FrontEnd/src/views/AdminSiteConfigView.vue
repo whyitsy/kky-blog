@@ -1,13 +1,20 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { deleteSocialLink, getSiteConfig, getSocialLinks, saveSocialLinks, updateSiteConfig } from '@/api/site'
+import { backfillSlugs } from '@/api/seo'
 import { uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
+import {
+  SITE_DESCRIPTION_MAX_LENGTH,
+  SITE_VERIFICATION_MAX_LENGTH,
+  isOwnedMediaPath,
+  siteDescriptionHint,
+} from '@/utils/seo'
 import FormSkeleton from '@/ui/components/skeleton/FormSkeleton.vue'
 import SocialIcon from '@/ui/components/SocialIcon.vue'
 import { useSiteStore } from '@/stores/site'
 import { SiteConfigKey } from '@/types'
-import type { SocialLinkDto } from '@/types'
+import type { SlugBackfillResultDto, SocialLinkDto } from '@/types'
 
 const site = useSiteStore()
 
@@ -25,6 +32,7 @@ const loading = ref(true)
 const errorMsg = ref('')
 const basicMsg = ref('')
 const linkMsg = ref('')
+const seoMsg = ref('')
 
 // ---------- 基本配置 ----------
 const versions = ref<Record<string, number>>({})
@@ -47,6 +55,17 @@ const basic = ref({
   foundingDate: '',
 })
 
+// ---------- SEO 与站点验证 ----------
+const seo = ref({
+  siteDescription: '',
+  siteDefaultOgImage: '',
+  siteVerificationGoogle: '',
+  siteVerificationBing: '',
+  siteVerificationBaidu: '',
+})
+const savingSeo = ref(false)
+const uploadingSeoOg = ref(false)
+
 async function loadConfig() {
   const cfg = await getSiteConfig()
   versions.value = cfg.versions ?? {}
@@ -59,6 +78,13 @@ async function loadConfig() {
     contentBackgrounds: [...(cfg.contentBackgrounds ?? [])],
     foundingDate: cfg.foundingDate ? cfg.foundingDate.slice(0, 10) : '',
   }
+  seo.value = {
+    siteDescription: cfg.siteDescription ?? '',
+    siteDefaultOgImage: cfg.siteDefaultOgImage ?? '',
+    siteVerificationGoogle: cfg.siteVerificationGoogle ?? '',
+    siteVerificationBing: cfg.siteVerificationBing ?? '',
+    siteVerificationBaidu: cfg.siteVerificationBaidu ?? '',
+  }
 }
 
 const versionOf = (key: string) => versions.value[key] ?? 0
@@ -69,6 +95,137 @@ const subtitles = computed(() =>
     .map((s) => s.trim())
     .filter(Boolean),
 )
+
+const siteDescriptionState = computed(() => siteDescriptionHint(seo.value.siteDescription))
+const seoOgImageError = computed(() => {
+  const value = seo.value.siteDefaultOgImage.trim()
+  if (!value) return ''
+  return isOwnedMediaPath(value)
+    ? ''
+    : '默认 OG 图只允许使用本站上传的图片（地址须以 /api/files/ 开头）'
+})
+const verificationError = computed(() => {
+  const fields = [
+    seo.value.siteVerificationGoogle,
+    seo.value.siteVerificationBing,
+    seo.value.siteVerificationBaidu,
+  ]
+  return fields.some((value) => value.trim().length > SITE_VERIFICATION_MAX_LENGTH)
+    ? `站长验证码长度不能超过 ${SITE_VERIFICATION_MAX_LENGTH}`
+    : ''
+})
+
+/** 上传站点默认 OG 图（同封面/Logo：只允许上传，服务端 MediaPath 兜底） */
+async function onPickSeoOg(event: Event) {
+  const input = event.target as HTMLInputElement
+  const file = input.files?.[0]
+  if (!file) return
+  if (!file.type.startsWith('image/')) {
+    errorMsg.value = '请选择图片文件'
+    input.value = ''
+    return
+  }
+  uploadingSeoOg.value = true
+  errorMsg.value = ''
+  try {
+    seo.value.siteDefaultOgImage = await uploadFile(file)
+    seoMsg.value = '默认 OG 图上传成功，记得点击保存'
+  } catch (e) {
+    errorMsg.value = e instanceof Error ? e.message : '上传失败'
+  } finally {
+    uploadingSeoOg.value = false
+    input.value = ''
+  }
+}
+
+async function saveSeo() {
+  if (siteDescriptionState.value.invalid) {
+    errorMsg.value = siteDescriptionState.value.text
+    return
+  }
+  if (seoOgImageError.value) {
+    errorMsg.value = seoOgImageError.value
+    return
+  }
+  if (verificationError.value) {
+    errorMsg.value = verificationError.value
+    return
+  }
+
+  savingSeo.value = true
+  errorMsg.value = ''
+  seoMsg.value = ''
+  try {
+    // 与基本配置一致：逐项提交、仅取最后一次响应（含最新 versions），避免每项重新 GET。
+    // 空字符串表示清空该配置（后端 GetConfig 会归一化为 null）。
+    await updateSiteConfig(
+      SiteConfigKey.SiteDescription,
+      seo.value.siteDescription.trim(),
+      versionOf(SiteConfigKey.SiteDescription),
+    )
+    await updateSiteConfig(
+      SiteConfigKey.SiteDefaultOgImage,
+      seo.value.siteDefaultOgImage.trim(),
+      versionOf(SiteConfigKey.SiteDefaultOgImage),
+    )
+    await updateSiteConfig(
+      SiteConfigKey.SiteVerificationGoogle,
+      seo.value.siteVerificationGoogle.trim(),
+      versionOf(SiteConfigKey.SiteVerificationGoogle),
+    )
+    await updateSiteConfig(
+      SiteConfigKey.SiteVerificationBing,
+      seo.value.siteVerificationBing.trim(),
+      versionOf(SiteConfigKey.SiteVerificationBing),
+    )
+    const latest = await updateSiteConfig(
+      SiteConfigKey.SiteVerificationBaidu,
+      seo.value.siteVerificationBaidu.trim(),
+      versionOf(SiteConfigKey.SiteVerificationBaidu),
+    )
+    versions.value = latest.versions ?? {}
+    seoMsg.value = '已保存'
+    await site.refreshAll()
+  } catch (e) {
+    errorMsg.value = e instanceof Error ? e.message : '保存失败'
+  } finally {
+    savingSeo.value = false
+  }
+}
+
+// ---------- 存量 slug 回填（AdminOnly，可能较慢） ----------
+const backfillBusy = ref(false)
+const backfillMsg = ref('')
+const backfillError = ref('')
+const backfillResult = ref<SlugBackfillResultDto | null>(null)
+
+async function runBackfill() {
+  if (backfillBusy.value) return
+  if (
+    !window.confirm(
+      '将用 DeepSeek 为仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug 生成可读短英文，可能耗时较久；人工设置过的 slug 不会被改动。继续？',
+    )
+  ) {
+    return
+  }
+
+  backfillBusy.value = true
+  backfillMsg.value = ''
+  backfillError.value = ''
+  backfillResult.value = null
+  try {
+    const res = await backfillSlugs()
+    backfillResult.value = res
+    backfillMsg.value =
+      res.totalUpdated > 0
+        ? `已更新 ${res.totalUpdated} 条（文章 ${res.postsUpdated} / 分类 ${res.categoriesUpdated} / 标签 ${res.tagsUpdated}）；剩余 ${res.totalRemaining} 条（文章 ${res.postsRemaining} / 分类 ${res.categoriesRemaining} / 标签 ${res.tagsRemaining}）`
+        : `本次没有需要回填的占位 slug；剩余 ${res.totalRemaining} 条`
+  } catch (e) {
+    backfillError.value = e instanceof Error ? e.message : '回填失败'
+  } finally {
+    backfillBusy.value = false
+  }
+}
 
 /** 上传站点 Logo。同头像/封面：只允许上传，不提供 URL 输入框（服务端 MediaPath 兜底） */
 async function onPickLogo(event: Event) {
@@ -423,6 +580,140 @@ onMounted(load)
         </footer>
       </article>
 
+      <!-- SEO 与站点验证 -->
+      <article class="panel panel-stack">
+        <header class="panel-head">
+          <h2 class="panel-title">SEO 与站点验证</h2>
+          <span class="panel-hint">站点默认描述、默认分享图与站长平台验证码</span>
+        </header>
+
+        <p v-if="seoMsg" class="banner banner-success">{{ seoMsg }}</p>
+
+        <label class="field">
+          <span class="label">站点描述</span>
+          <textarea
+            v-model="seo.siteDescription"
+            class="input textarea"
+            rows="3"
+            :maxlength="SITE_DESCRIPTION_MAX_LENGTH"
+            placeholder="约 80–160 个中文字符；用于首页/列表页的描述回退"
+          />
+          <span
+            :class="
+              siteDescriptionState.invalid
+                ? 'hint-error'
+                : siteDescriptionState.warning
+                  ? 'hint-warn'
+                  : 'hint'
+            "
+          >
+            {{ siteDescriptionState.text }}
+          </span>
+        </label>
+
+        <div class="field">
+          <span class="label">默认 OG 图</span>
+          <div class="seo-og-row">
+            <input
+              v-model="seo.siteDefaultOgImage"
+              class="input"
+              maxlength="200"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="/api/files/...（留空使用内置默认图）"
+            />
+            <label class="btn btn-ghost">
+              {{ uploadingSeoOg ? '上传中...' : seo.siteDefaultOgImage ? '更换图片' : '上传图片' }}
+              <input
+                type="file"
+                :accept="ACCEPT_IMAGE"
+                hidden
+                :disabled="uploadingSeoOg"
+                @change="onPickSeoOg"
+              />
+            </label>
+            <button
+              v-if="seo.siteDefaultOgImage"
+              type="button"
+              class="link link-danger"
+              :disabled="uploadingSeoOg"
+              @click="seo.siteDefaultOgImage = ''"
+            >
+              移除
+            </button>
+          </div>
+          <span v-if="seoOgImageError" class="hint-error">{{ seoOgImageError }}</span>
+          <span v-else class="hint">
+            只允许本站上传的图片（地址须以 /api/files/ 开头）；建议 1200×630；不设置时使用内置默认分享图
+          </span>
+        </div>
+
+        <div class="form-grid-2">
+          <label class="field">
+            <span class="label">Google 站长验证码</span>
+            <input
+              v-model="seo.siteVerificationGoogle"
+              class="input"
+              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
+              autocomplete="off"
+              placeholder="google-site-verification 的 content 值"
+            />
+          </label>
+          <label class="field">
+            <span class="label">Bing 站长验证码</span>
+            <input
+              v-model="seo.siteVerificationBing"
+              class="input"
+              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
+              autocomplete="off"
+              placeholder="msvalidate.01 的 content 值"
+            />
+          </label>
+          <label class="field">
+            <span class="label">百度站长验证码</span>
+            <input
+              v-model="seo.siteVerificationBaidu"
+              class="input"
+              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
+              autocomplete="off"
+              placeholder="baidu-site-verification 的 content 值"
+            />
+          </label>
+        </div>
+        <span v-if="verificationError" class="hint-error">{{ verificationError }}</span>
+        <p class="hint">验证码只填 meta 标签的 content 值（不含 meta 标签本身）；留空则不输出对应验证 meta。</p>
+
+        <footer class="panel-actions">
+          <button
+            class="btn btn-primary"
+            :disabled="savingSeo || uploadingSeoOg"
+            @click="saveSeo"
+          >
+            {{ savingSeo ? '保存中...' : '保存 SEO 配置' }}
+          </button>
+        </footer>
+
+        <div class="seo-backfill">
+          <div class="seo-backfill-head">
+            <h3 class="seo-backfill-title">存量 slug 回填</h3>
+            <p class="hint">
+              用 DeepSeek 替换仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug；
+              人工设置过的 slug 不会被改动。可能耗时较久，可重复执行直到剩余为 0。
+            </p>
+          </div>
+          <p v-if="backfillMsg" class="banner banner-success">{{ backfillMsg }}</p>
+          <p v-if="backfillError" class="banner banner-error">{{ backfillError }}</p>
+          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="hint">
+            还有剩余项，可再次点击继续回填（本次每类最多处理 {{ backfillResult.limit }} 条）。
+          </p>
+          <div class="form-actions">
+            <button type="button" class="btn btn-ghost" :disabled="backfillBusy" @click="runBackfill">
+              {{ backfillBusy ? '回填中...（可能较慢）' : '回填存量 slug' }}
+            </button>
+          </div>
+        </div>
+      </article>
+
       <!-- 社交链接 -->
       <article class="panel panel-stack">
         <header class="panel-head">
@@ -488,6 +779,38 @@ onMounted(load)
 
 .field.narrow {
   max-width: 240px;
+}
+
+.seo-og-row {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+}
+
+.seo-og-row .input {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+
+.seo-backfill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--border-subtle);
+}
+
+.seo-backfill-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+
+.seo-backfill-title {
+  font: var(--text-h3);
+  font-size: 16px;
+  color: var(--text-strong);
 }
 
 /* ---------- Logo 上传 ---------- */

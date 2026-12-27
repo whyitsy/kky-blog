@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import type { HomePageModel } from '@/ui/contracts/pages'
 import { useThemeStore } from '@/ui/runtime/store'
 import { useSiteStore } from '@/stores/site'
+import { categoryPath, postPath } from '@/utils/seo'
 import PaperPager from '../components/PaperPager.vue'
 import { foundedYear, issueNumber, longDate, shortDate, weekday } from '../format'
 
@@ -38,9 +39,6 @@ function indexLabel(index: number): string {
   return String(startIndex.value + index + 1).padStart(2, '0')
 }
 
-function goPage(page: number): void {
-  props.model.goPage(page)
-}
 </script>
 
 <template>
@@ -90,11 +88,18 @@ function goPage(page: number): void {
           <div class="pp-post-body">
             <p class="pp-post-meta">
               <time :datetime="item.publishedAt ?? undefined">{{ shortDate(item.publishedAt) }}</time>
-              <span v-if="item.categoryName" class="pp-post-cat">{{ item.categoryName }}</span>
+              <RouterLink
+                v-if="item.categoryName && item.categorySlug"
+                :to="categoryPath(item.categorySlug)"
+                class="pp-post-cat"
+              >
+                {{ item.categoryName }}
+              </RouterLink>
+              <span v-else-if="item.categoryName" class="pp-post-cat">{{ item.categoryName }}</span>
               <span>{{ item.viewCount }} 阅读</span>
             </p>
             <RouterLink
-              :to="`/post/${item.id}`"
+              :to="postPath(item.slug)"
               class="pp-post-title"
               :data-post-id="item.id"
               :data-post-slug="item.slug"
@@ -104,7 +109,11 @@ function goPage(page: number): void {
         </li>
       </ol>
 
-      <PaperPager :page="result?.page ?? 1" :total-pages="totalPages" @change="goPage" />
+      <PaperPager
+        :page="result?.page ?? 1"
+        :total-pages="totalPages"
+        :page-link="model.pageLink"
+      />
     </section>
   </div>
 </template>
@@ -262,6 +271,10 @@ function goPage(page: number): void {
   content: '·';
   margin-right: var(--space-3);
   color: var(--border-strong);
+}
+
+.pp-post-cat:hover {
+  color: var(--brand-500);
 }
 
 .pp-post-title {

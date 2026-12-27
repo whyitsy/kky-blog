@@ -1,13 +1,19 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 
 /**
  * 墨纸分页：没有药丸、没有阴影，只有上下细线与衬线数字。
- * 供 HomePage / PostListPage 复用（调用方把 `change` 接到 model.goPage）。
+ * 供 HomePage / PostListPage 复用。
+ *
+ * 导航由 `RouterLink` 完成（真实 `<a href>`，URL 由页面模型的 `pageLink` 生成），
+ * `change` 事件只用于页面级附加行为，不负责跳转。
  */
 const props = defineProps<{
   page: number
   totalPages: number
+  /** 第 N 页的规范链接（由页面模型生成，含 ?page=N） */
+  pageLink: (page: number) => string
 }>()
 
 const emit = defineEmits<{
@@ -37,45 +43,62 @@ const cells = computed<PageCell[]>(() => {
   return result
 })
 
-function go(target: number): void {
+/** 点击链接时通知外层做附加行为；跳转本身由 RouterLink 处理 */
+function notify(target: number): void {
   if (target < 1 || target > props.totalPages || target === props.page) return
   emit('change', target)
 }
 
 /** 模板里把 'gap' 与数字分开处理，避免在模板中做类型收窄 */
-function goCell(cell: PageCell): void {
+function linkForCell(cell: PageCell): string {
+  return cell === 'gap' ? props.pageLink(props.page) : props.pageLink(cell)
+}
+
+function notifyCell(cell: PageCell): void {
   if (cell === 'gap') return
-  go(cell)
+  notify(cell)
 }
 </script>
 
 <template>
   <nav v-if="totalPages > 1" class="pp-pager" aria-label="分页">
-    <button type="button" class="pp-pager-word" :disabled="page <= 1" @click="go(page - 1)">
+    <RouterLink
+      v-if="page > 1"
+      :to="pageLink(page - 1)"
+      class="pp-pager-word"
+      @click="notify(page - 1)"
+    >
       ← 上一页
-    </button>
+    </RouterLink>
+    <span v-else class="pp-pager-word is-disabled" aria-disabled="true">← 上一页</span>
 
     <div class="pp-pager-nums">
       <template v-for="(cell, index) in cells" :key="`${cell}-${index}`">
         <span v-if="cell === 'gap'" class="pp-pager-gap">…</span>
-        <button
+        <RouterLink
           v-else
-          type="button"
+          :to="linkForCell(cell)"
           class="pp-pager-num"
           :class="{ 'is-current': cell === page }"
           :aria-current="cell === page ? 'page' : undefined"
-          @click="goCell(cell)"
+          @click="notifyCell(cell)"
         >
           {{ cell }}
-        </button>
+        </RouterLink>
       </template>
     </div>
 
     <span class="pp-pager-count">{{ page }} / {{ totalPages }}</span>
 
-    <button type="button" class="pp-pager-word" :disabled="page >= totalPages" @click="go(page + 1)">
+    <RouterLink
+      v-if="page < totalPages"
+      :to="pageLink(page + 1)"
+      class="pp-pager-word"
+      @click="notify(page + 1)"
+    >
       下一页 →
-    </button>
+    </RouterLink>
+    <span v-else class="pp-pager-word is-disabled" aria-disabled="true">下一页 →</span>
   </nav>
 </template>
 
@@ -91,6 +114,7 @@ function goCell(cell: PageCell): void {
 }
 
 .pp-pager-word {
+  display: inline-block;
   padding: 4px 0;
   font: var(--text-caption);
   letter-spacing: 0.16em;
@@ -100,11 +124,11 @@ function goCell(cell: PageCell): void {
   transition: color var(--transition-fast);
 }
 
-.pp-pager-word:hover:not(:disabled) {
+.pp-pager-word:hover:not(.is-disabled) {
   color: var(--brand-500);
 }
 
-.pp-pager-word:disabled {
+.pp-pager-word.is-disabled {
   color: var(--text-disabled);
   cursor: not-allowed;
 }
@@ -116,6 +140,7 @@ function goCell(cell: PageCell): void {
 }
 
 .pp-pager-num {
+  display: inline-block;
   min-width: 30px;
   padding: 3px 0;
   font: 400 15px / 1.2 var(--font-serif);

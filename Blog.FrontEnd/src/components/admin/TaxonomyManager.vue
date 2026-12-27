@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { onMounted, ref } from 'vue'
 import type { CategoryDto, TagDto } from '@/types'
+import { normalizeSlug, slugInputError } from '@/utils/seo'
 
 /** 分类与标签的字段/接口完全一致，只有文案与端点不同，因此共用一套管理 UI */
 type TaxonomyKind = 'category' | 'tag'
@@ -11,8 +12,10 @@ const props = defineProps<{
   /** 是否展示「文章数」列 */
   showPostCount?: boolean
   load: () => Promise<TaxonomyItem[]>
-  create: (name: string) => Promise<TaxonomyItem>
-  update: (id: string, name: string, version: number) => Promise<TaxonomyItem>
+  /** slug 留空由后端自动生成 */
+  create: (name: string, slug?: string) => Promise<TaxonomyItem>
+  /** slug 留空保留原 slug；修改后旧公开地址不做 301 */
+  update: (id: string, name: string, version: number, slug?: string) => Promise<TaxonomyItem>
   remove: (id: string, version: number) => Promise<null>
 }>()
 
@@ -23,8 +26,10 @@ const errorMsg = ref('')
 const okMsg = ref('')
 
 const newName = ref('')
+const newSlug = ref('')
 const editingId = ref<string | null>(null)
 const editingName = ref('')
+const editingSlug = ref('')
 
 function label(_singular = false) {
   return props.kind === 'category' ? '分类' : '标签'
@@ -50,13 +55,20 @@ async function onCreate() {
     errorMsg.value = `请填写${label(true)}名称`
     return
   }
+  const slug = normalizeSlug(newSlug.value)
+  const slugError = slugInputError(newSlug.value)
+  if (slugError) {
+    errorMsg.value = slugError
+    return
+  }
 
   busy.value = true
   errorMsg.value = ''
   okMsg.value = ''
   try {
-    await props.create(name)
+    await props.create(name, slug || undefined)
     newName.value = ''
+    newSlug.value = ''
     okMsg.value = '已新增'
     await load()
   } catch (e) {
@@ -69,6 +81,7 @@ async function onCreate() {
 function startEdit(item: TaxonomyItem) {
   editingId.value = item.id
   editingName.value = item.name
+  editingSlug.value = item.slug ?? ''
   errorMsg.value = ''
   okMsg.value = ''
 }
@@ -76,6 +89,7 @@ function startEdit(item: TaxonomyItem) {
 function cancelEdit() {
   editingId.value = null
   editingName.value = ''
+  editingSlug.value = ''
 }
 
 async function saveEdit(item: TaxonomyItem) {
@@ -84,7 +98,14 @@ async function saveEdit(item: TaxonomyItem) {
     errorMsg.value = `请填写${label(true)}名称`
     return
   }
-  if (name === item.name) {
+  const slugError = slugInputError(editingSlug.value)
+  if (slugError) {
+    errorMsg.value = slugError
+    return
+  }
+  // 编辑时留空 = 保留当前 slug（不自动改写已有地址）；与后端 Null/空白语义一致
+  const slug = normalizeSlug(editingSlug.value) || item.slug || ''
+  if (name === item.name && slug === (item.slug ?? '')) {
     cancelEdit()
     return
   }
@@ -93,7 +114,7 @@ async function saveEdit(item: TaxonomyItem) {
   errorMsg.value = ''
   okMsg.value = ''
   try {
-    await props.update(item.id, name, item.version)
+    await props.update(item.id, name, item.version, slug || undefined)
     okMsg.value = '已保存'
     cancelEdit()
     await load()
@@ -138,14 +159,28 @@ async function onDelete(item: TaxonomyItem) {
         maxlength="100"
         :placeholder="`新增${label(true)}，例如「${kind === 'category' ? '后端' : 'Vue'}」`"
       />
+      <input
+        v-model="newSlug"
+        class="input slug-input"
+        maxlength="200"
+        autocomplete="off"
+        spellcheck="false"
+        placeholder="slug（可选，留空自动生成）"
+      />
       <button type="submit" class="btn btn-primary" :disabled="busy || !newName.trim()">新增</button>
     </form>
+    <p class="hint">
+      Slug 留空：新建由后端自动生成（DeepSeek，失败回退 {{
+        kind === 'category' ? 'category-{短id}' : 'tag-{短id}'
+      }}）；编辑留空保留当前地址。修改 slug 会改变公开链接，旧地址不做 301。
+    </p>
 
     <div v-if="loading" class="empty">加载中...</div>
 
-    <div v-else-if="items.length" class="list table">
+    <div v-else-if="items.length" class="list table" :class="{ 'no-count': !showPostCount }">
       <div class="table-row table-head">
         <span>名称</span>
+        <span>Slug</span>
         <span v-if="showPostCount">文章数</span>
         <span>版本</span>
         <span class="text-right">操作</span>
@@ -160,6 +195,16 @@ async function onDelete(item: TaxonomyItem) {
             @keyup.enter="saveEdit(item)"
             @keyup.esc="cancelEdit"
           />
+          <input
+            v-model="editingSlug"
+            class="input slug-input"
+            maxlength="200"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="留空保留当前 slug"
+            @keyup.enter="saveEdit(item)"
+            @keyup.esc="cancelEdit"
+          />
           <span v-if="showPostCount" class="muted">{{ item.postCount }}</span>
           <span class="muted">v{{ item.version }}</span>
           <span class="text-right row-actions">
@@ -170,6 +215,7 @@ async function onDelete(item: TaxonomyItem) {
 
         <template v-else>
           <span class="name">{{ item.name }}</span>
+          <span class="slug">{{ item.slug || '—' }}</span>
           <span v-if="showPostCount" class="muted">{{ item.postCount }} 篇</span>
           <span class="muted">v{{ item.version }}</span>
           <span class="text-right row-actions">
@@ -195,7 +241,8 @@ async function onDelete(item: TaxonomyItem) {
   display: flex;
   gap: var(--space-3);
   padding: var(--space-4);
-  max-width: 560px;
+  max-width: 820px;
+  flex-wrap: wrap;
 }
 
 /* 按钮不要被 flex 压缩变窄 */
@@ -203,18 +250,34 @@ async function onDelete(item: TaxonomyItem) {
   flex: 0 0 auto;
 }
 
+.add-bar .slug-input {
+  flex: 1 1 220px;
+  min-width: 0;
+}
+
 .list {
   overflow: hidden;
-  max-width: 760px;
+  max-width: 960px;
 }
 
 .table-row {
-  grid-template-columns: 1fr 96px 72px 128px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 96px 72px 128px;
+}
+
+.list.no-count .table-row {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) 72px 128px;
 }
 
 .name {
   color: var(--text-strong);
   font-weight: 600;
+}
+
+.slug {
+  font-family: var(--font-mono);
+  font-size: 13px;
+  color: var(--text-muted);
+  overflow-wrap: anywhere;
 }
 
 @media (max-width: 640px) {

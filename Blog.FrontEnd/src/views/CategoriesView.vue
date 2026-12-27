@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { getCategories } from '@/api/categories'
+import { categoryPath } from '@/utils/seo'
 import { trackPageReady } from '@/utils/analytics'
 import type { CategoryDto } from '@/types'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
@@ -10,7 +10,6 @@ import { useThemePage, type TaxonomyPageModel } from '@/ui'
  * 分类墙数据控制器：拉分类，归一化成 taxonomy 页面模型（kind='category'）。
  * 视觉由主题的 taxonomy 页面组件统一渲染（标签/分类共用同一个页面组件）。
  */
-const router = useRouter()
 const page = useThemePage('taxonomy')
 
 const categories = ref<CategoryDto[]>([])
@@ -34,11 +33,6 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true
 })
-
-function goCategory(id: string) {
-  router.push({ path: '/posts', query: { categoryId: id } })
-}
-
 const model = computed<TaxonomyPageModel>(() => ({
   kind: 'category',
   eyebrow: `CATEGORIES · 共 ${categories.value.length} 个分类`,
@@ -48,9 +42,9 @@ const model = computed<TaxonomyPageModel>(() => ({
     id: category.id,
     name: category.name,
     count: category.postCount,
+    to: categoryPath(category.slug),
   })),
   loading: loading.value,
-  onSelect: goCategory,
 }))
 </script>
 

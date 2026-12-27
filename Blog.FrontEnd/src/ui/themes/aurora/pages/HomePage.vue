@@ -6,6 +6,7 @@ import SiteLogo from '@/ui/components/SiteLogo.vue'
 import SocialIcon from '@/ui/components/SocialIcon.vue'
 import { useSiteStore } from '@/stores/site'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
+import { tagPath } from '@/utils/seo'
 import HeroSection from '../components/HeroSection.vue'
 import PostCardList from '../components/PostCardList.vue'
 
@@ -21,7 +22,7 @@ import PostCardList from '../components/PostCardList.vue'
  *
  * 数据全部来自 `HomePageModel`；翻页后的滚动定位属于页面布局行为，留在这里。
  */
-const props = defineProps<{ model: HomePageModel }>()
+defineProps<{ model: HomePageModel }>()
 
 const site = useSiteStore()
 
@@ -43,8 +44,8 @@ function formatCount(n: number): string {
   return String(n)
 }
 
-function onPageChange(page: number) {
-  props.model.goPage(page)
+/** 翻页由 PaginationBar 的 RouterLink 完成；这里只保留首页「翻页后滚回列表」的布局行为 */
+function scrollToList() {
   document.getElementById('post-list')?.scrollIntoView({ behavior: 'smooth' })
 }
 </script>
@@ -66,7 +67,8 @@ function onPageChange(page: number) {
         <PostCardList
           :result="model.result"
           :loading="model.loading"
-          @page-change="onPageChange"
+          :page-link="model.pageLink"
+          @page-change="scrollToList"
         />
       </div>
 
@@ -138,7 +140,7 @@ function onPageChange(page: number) {
             <RouterLink
               v-for="tag in model.tags"
               :key="tag.id"
-              :to="{ path: '/posts', query: { tagId: tag.id } }"
+              :to="tagPath(tag.slug)"
               class="tag-badge tag-chip"
             >
               {{ tag.name }}

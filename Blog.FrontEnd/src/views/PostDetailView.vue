@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { getPostDetail } from '@/api/posts'
+import { getPostBySlug } from '@/api/posts'
 import { isNotFoundError } from '@/api/http'
 import { renderMarkdown } from '@/utils/markdown'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
-import { isUuid, trackPageReady } from '@/utils/analytics'
+import { trackPageReady } from '@/utils/analytics'
 import { useSiteStore } from '@/stores/site'
 import type { PostDetailDto } from '@/types'
 import { useThemePage, type PostDetailPageModel, type TocItem } from '@/ui'
@@ -56,29 +56,27 @@ const renderedContent = computed(() => {
   return injectHeadingIds(renderMarkdown(post.value.content))
 })
 
-async function load(id: string) {
+async function load(slug: string) {
   const seq = ++loadSeq
   loading.value = true
   notFound.value = false
   loadFailed.value = false
   post.value = null
   try {
-    const data = await getPostDetail(id)
+    const data = await getPostBySlug(slug)
     if (seq !== loadSeq || disposed) return
     post.value = data
 
     // 异步回来时可能已经切到别的页面：只有仍停在同一条详情路由上才覆盖标题，
     // 否则会把新页面的标题又改回上一篇文章。
-    if (route.name === 'post-detail' && String(route.params.id ?? '') === id) {
+    if (route.name === 'post-detail' && String(route.params.slug ?? '') === slug) {
       document.title = `${data.title} - ${site.config?.siteName || DEFAULT_SITE_NAME}`
-      // 数据就绪后上报 page_view（带文章 id/slug）；后续路由改为 slug 时仍以文章数据为准
-      const routeParam = String(route.params.id ?? '')
-      const targetSlug = data.slug || (routeParam && !isUuid(routeParam) ? routeParam : null)
+      // 数据就绪后上报 page_view（带文章 id/slug）；slug 以接口数据为准
       trackPageReady({
         routeName: 'post-detail',
         targetType: 'post',
         targetId: data.id,
-        targetSlug,
+        targetSlug: data.slug,
       })
     }
     buildToc()
@@ -155,7 +153,7 @@ function scrollToHeading(id: string) {
 }
 
 function retry() {
-  void load(String(route.params.id ?? ''))
+  void load(String(route.params.slug ?? ''))
 }
 
 /** 返回：有站内历史就后退，直接打开详情页时回文章列表（避免退到站外） */
@@ -164,10 +162,13 @@ function goBack() {
   else router.push({ name: 'post-list' })
 }
 
-watch(() => route.params.id, (id) => id && load(String(id)))
+watch(
+  () => route.params.slug,
+  (slug) => slug && load(String(slug)),
+)
 
 onMounted(() => {
-  load(String(route.params.id))
+  load(String(route.params.slug))
   window.addEventListener('scroll', onScroll, { passive: true })
 })
 onBeforeUnmount(() => {

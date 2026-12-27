@@ -4,6 +4,7 @@ import { useRouter } from 'vue-router'
 import { useSearchStore } from '@/stores/app'
 import { searchPosts } from '@/api/posts'
 import { createUuid, trackSearchResultClick, trackSearchSubmit } from '@/utils/analytics'
+import { postPath } from '@/utils/seo'
 import type { PostListItemDto } from '@/types'
 
 /**
@@ -98,7 +99,8 @@ function goPost(post: PostListItemDto, index: number) {
     })
   }
   search.hide()
-  router.push(`/post/${post.id}`)
+  // 公开文章统一跳规范 slug 地址 `/post/{slug}`；埋点用 postId 关联到搜索意图
+  router.push(postPath(post.slug))
 }
 
 onBeforeUnmount(() => {

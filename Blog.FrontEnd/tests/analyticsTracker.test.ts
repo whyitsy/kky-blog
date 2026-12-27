@@ -499,6 +499,14 @@ test('路由来源映射：home/post-list/taxonomy/collection/archive/other', ()
   )
   assert.equal(derivePostClickFrom({ path: '/archive', routeName: 'archive' }), 'archive')
   assert.equal(
+    derivePostClickFrom({ path: '/tags/vue', routeName: 'tag-detail' }),
+    'taxonomy',
+  )
+  assert.equal(
+    derivePostClickFrom({ path: '/categories/backend', routeName: 'category-detail' }),
+    'taxonomy',
+  )
+  assert.equal(
     derivePostClickFrom({ path: '/collections/hello', routeName: 'collection-detail' }),
     'collection',
   )

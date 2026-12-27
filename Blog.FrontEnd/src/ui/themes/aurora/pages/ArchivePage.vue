@@ -41,7 +41,7 @@ defineProps<{ model: ArchivePageModel }>()
               <li v-for="item in month.items" :key="item.id" class="post-row">
                 <time class="row-date">{{ item.dateLabel }}</time>
                 <RouterLink
-                  :to="`/post/${item.id}`"
+                  :to="item.to"
                   class="row-title"
                   :data-post-id="item.id"
                   :data-post-slug="item.slug"

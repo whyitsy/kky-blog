@@ -110,6 +110,109 @@ test('摘要按 summary > description > excerpt 取值', () => {
   assert.equal(plan.summary, '描述')
 })
 
+test('B09：description 映射到 MetaDescription，同时保留 Summary 的旧回退', () => {
+  const both = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\nsummary: 摘要\ndescription: Meta 描述\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  assert.equal(both.summary, '摘要')
+  assert.equal(both.metaDescription, 'Meta 描述')
+
+  const onlyDescription = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\ndescription: Meta 描述\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  // 旧文件里只有 description：摘要仍按旧行为回退到 description，同时写入 Meta 描述
+  assert.equal(onlyDescription.summary, 'Meta 描述')
+  assert.equal(onlyDescription.metaDescription, 'Meta 描述')
+
+  // summary 单独出现时不自动塞进 MetaDescription
+  const onlySummary = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\nsummary: 摘要\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  assert.equal(onlySummary.summary, '摘要')
+  assert.equal(onlySummary.metaDescription, undefined)
+
+  // description 优先于显式 metaDescription 键
+  const explicit = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\ndescription: 来自描述\nmetaDescription: 来自显式键\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  assert.equal(explicit.metaDescription, '来自描述')
+
+  const keyOnly = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\nmetaDescription: 来自显式键\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  assert.equal(keyOnly.metaDescription, '来自显式键')
+})
+
+test('slug / seoTitle / ogImage 从 front matter 解析并做校验', () => {
+  const plan = buildImportPlan({
+    fileName: 'a.md',
+    text: [
+      '---',
+      'slug: My-Post-2026',
+      'seoTitle: 自定义 SEO 标题',
+      'ogImage: /api/files/2026/10/og.webp',
+      '---',
+      'body',
+    ].join('\n'),
+    categories: [],
+    tags: [],
+  })
+
+  assert.equal(plan.slug, 'my-post-2026')
+  assert.equal(plan.seoTitle, '自定义 SEO 标题')
+  assert.equal(plan.ogImage, '/api/files/2026/10/og.webp')
+  assert.deepEqual(plan.warnings, [])
+})
+
+test('非法 slug 与站外 ogImage 被忽略并给出提示，不静默覆盖', () => {
+  const plan = buildImportPlan({
+    fileName: 'a.md',
+    text: [
+      '---',
+      'slug: 中文-slug',
+      'ogImage: https://evil.com/og.png',
+      '---',
+      'body',
+    ].join('\n'),
+    categories: [],
+    tags: [],
+  })
+
+  assert.equal(plan.slug, undefined)
+  assert.equal(plan.ogImage, undefined)
+  assert.equal(plan.warnings.length, 2)
+  assert.match(plan.warnings[0]!, /slug/)
+  assert.match(plan.warnings[1]!, /ogImage/)
+})
+
+test('SEO 字段按后端上限截断', () => {
+  const long = 'x'.repeat(400)
+  const plan = buildImportPlan({
+    fileName: 'a.md',
+    text: `---\nseoTitle: ${long}\ndescription: ${long}\n---\nbody`,
+    categories: [],
+    tags: [],
+  })
+
+  assert.equal(plan.seoTitle?.length, 200)
+  assert.equal(plan.metaDescription?.length, 300)
+})
+
 test('标签按名字大小写不敏感匹配，重复去重，未匹配的返回给调用方', () => {
   const plan = buildImportPlan({
     fileName: 'a.md',
@@ -153,6 +256,14 @@ test('封面只接受站内 /api/files/ 地址，其余忽略并回传', () => {
     tags: [],
   })
   assert.equal(ok.coverImage, '/api/files/2026/10/a.webp')
+
+  const alias = buildImportPlan({
+    fileName: 'a.md',
+    text: '---\ncoverImage: /api/files/2026/10/b.webp\n---\nbody',
+    categories: [],
+    tags: [],
+  })
+  assert.equal(alias.coverImage, '/api/files/2026/10/b.webp')
 
   for (const bad of [
     'https://evil.com/x.png',

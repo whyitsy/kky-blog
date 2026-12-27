@@ -1,9 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
+import { useRoute } from 'vue-router'
 import { getPosts, searchPosts } from '@/api/posts'
-import { getCategories } from '@/api/categories'
-import { getTags } from '@/api/tags'
+import { postListPath } from '@/utils/seo'
 import {
   clearUrlSearchContext,
   createUuid,
@@ -16,18 +15,19 @@ import type { PagedResult, PostListItemDto } from '@/types'
 import { useThemePage, type PostListPageModel } from '@/ui'
 
 /**
- * 文章列表数据控制器：按 keyword / tagId / categoryId / page 拉数据，
- * 并把「标题/篇数」归一化成页面模型（搜索、标签筛选、分类筛选共用同一套文案规则）。
+ * 文章列表 / 搜索结果数据控制器：只按 `keyword` 与 `page` 拉数据。
+ *
+ * 分类/标签筛选已迁移到各自的规范页（`/categories/{slug}`、`/tags/{slug}`），
+ * 旧 `?categoryId=` / `?tagId=` 不再作为公开入口读取（按裁定不做 301、不维护）。
+ * 搜索 `?keyword=` 保留，分页 `?page=N` 保留。
  */
 const route = useRoute()
-const router = useRouter()
 
 /** 当前主题提供的文章列表页组件 */
 const page = useThemePage('post-list')
 
 const result = ref<PagedResult<PostListItemDto> | null>(null)
 const loading = ref(true)
-const filterName = ref('')
 
 /**
  * URL 搜索（`/posts?keyword=`）的搜索意图。
@@ -46,30 +46,23 @@ let activeSearch: UrlSearchIntent | null = null
 let loadSeq = 0
 let disposed = false
 
-const keyword = computed(() => String(route.query.keyword ?? ''))
-const tagId = computed(() => String(route.query.tagId ?? ''))
-const categoryId = computed(() => String(route.query.categoryId ?? ''))
+const keyword = computed(() => String(route.query.keyword ?? '').trim())
 const pageNumber = computed(() => Math.max(1, Number(route.query.page) || 1))
 
 const headerTitle = computed(() => {
   if (keyword.value) return `搜索「${keyword.value}」`
-  if (filterName.value) return filterName.value
   return '文章列表'
 })
 
-function pageTarget(kw: string, tag: string, cat: string, searchId: string | null): PageReadyContext {
+function pageTarget(kw: string, searchId: string | null): PageReadyContext {
   if (kw) return { routeName: 'post-list', targetType: 'search', searchId }
-  if (tag) return { routeName: 'post-list', targetType: 'tag', targetId: tag }
-  if (cat) return { routeName: 'post-list', targetType: 'category', targetId: cat }
   return { routeName: 'post-list', targetType: 'list' }
 }
 
 async function load() {
   const seq = ++loadSeq
-  const kw = keyword.value.trim()
+  const kw = keyword.value
   const page = pageNumber.value
-  const tag = tagId.value
-  const cat = categoryId.value
 
   let search = activeSearch
   if (kw) {
@@ -93,12 +86,10 @@ async function load() {
   loading.value = true
   try {
     const res = kw
-      ? await searchPosts(keyword.value, page, 12)
+      ? await searchPosts(kw, page, 12)
       : await getPosts({
           page,
           pageSize: 12,
-          tagId: tag || undefined,
-          categoryId: cat || undefined,
         })
     if (seq !== loadSeq || disposed) return
     result.value = res
@@ -106,7 +97,7 @@ async function load() {
     if (search && activeSearch === search) {
       const intent = search
       // 页面数据就绪先发 page_view（带 searchId），再上报一次 search_submit 并登记结果位次
-      trackPageReady(pageTarget(kw, tag, cat, intent.searchId))
+      trackPageReady(pageTarget(kw, intent.searchId))
       intent.resultCount = res.total
       intent.positions = {}
       res.items.forEach((item, index) => {
@@ -131,35 +122,21 @@ async function load() {
         intent.submitted = true
       }
     } else {
-      trackPageReady(pageTarget(kw, tag, cat, null))
+      trackPageReady(pageTarget(kw, null))
     }
   } catch {
     if (seq !== loadSeq || disposed) return
     result.value = null
     clearUrlSearchContext()
-    trackPageReady(pageTarget(kw, tag, cat, null))
+    trackPageReady(pageTarget(kw, null))
   } finally {
     if (seq === loadSeq) loading.value = false
   }
 }
 
-async function resolveFilterName() {
-  filterName.value = ''
-  try {
-    if (tagId.value) {
-      const tag = (await getTags()).find((t) => t.id === tagId.value)
-      if (tag) filterName.value = `标签：${tag.name}`
-    } else if (categoryId.value) {
-      const cat = (await getCategories()).find((c) => c.id === categoryId.value)
-      if (cat) filterName.value = `分类：${cat.name}`
-    }
-  } catch {
-    /* 名称解析失败不阻塞列表 */
-  }
-}
-
-function goPage(nextPage: number) {
-  router.push({ query: { ...route.query, page: nextPage > 1 ? nextPage : undefined } })
+/** 第 N 页链接：保留搜索关键词，分页只带 page */
+function pageLink(nextPage: number) {
+  return postListPath({ keyword: keyword.value || undefined, page: nextPage })
 }
 
 const model = computed<PostListPageModel>(() => ({
@@ -167,19 +144,14 @@ const model = computed<PostListPageModel>(() => ({
   loading: loading.value,
   title: headerTitle.value,
   subtitle: result.value ? `共 ${result.value.total} 篇文章` : '',
-  goPage,
+  pageLink,
 }))
 
-// 合并为一个 watcher：同一导航同时改变关键词与页码时只触发一次加载（避免双报）
-watch([keyword, tagId, categoryId, pageNumber], (next, prev) => {
-  if (next[0] !== prev[0] || next[1] !== prev[1] || next[2] !== prev[2]) {
-    void resolveFilterName()
-  }
+watch([keyword, pageNumber], () => {
   void load()
 })
 
 onMounted(() => {
-  void resolveFilterName()
   void load()
 })
 

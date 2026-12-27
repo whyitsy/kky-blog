@@ -104,6 +104,10 @@
   font: var(--text-caption);
   color: var(--status-danger);
 }
+.hint-warn {
+  font: var(--text-caption);
+  color: var(--status-warning);
+}
 /* 必填星号 */
 .required {
   color: var(--status-danger);

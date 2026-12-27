@@ -29,3 +29,14 @@ test('导航 key 唯一，管理入口在 /admin 子路由下保持高亮', () =
   assert.equal(isNavItemActive(admin, '/admin/site'), true)
   assert.equal(isNavItemActive(admin, '/'), false)
 })
+
+test('分类/标签详情页（/categories/{slug}、/tags/{slug}）仍高亮对应导航', () => {
+  const categories = PUBLIC_NAV_ITEMS.find((item) => item.key === 'categories')!
+  const tags = PUBLIC_NAV_ITEMS.find((item) => item.key === 'tags')!
+
+  assert.ok(categories, '分类导航入口必须保留')
+  assert.ok(tags, '标签导航入口必须保留')
+  assert.equal(isNavItemActive(categories, '/categories/backend'), true)
+  assert.equal(isNavItemActive(tags, '/tags/vue'), true)
+  assert.equal(isNavItemActive(categories, '/tags/vue'), false)
+})
