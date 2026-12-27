@@ -26,6 +26,13 @@ services:
   webapi:
     image: ${WEBAPI_IMAGE:?WEBAPI_IMAGE 未设置（deploy.sh update 会写进 .env）}
     pull_policy: missing
+    environment:
+      # 生产必须显式配置；缺失时让 compose 直接失败，而不是悄悄用 localhost/开发密钥。
+      Site__PublicBaseUrl: ${SITE_PUBLIC_BASE_URL:?SITE_PUBLIC_BASE_URL 未设置（生产应填 https://www.kkynet.site）}
+      Analytics__VisitorHashSecret: ${ANALYTICS_VISITOR_HASH_SECRET:?ANALYTICS_VISITOR_HASH_SECRET 未设置（至少 32 字节随机值）}
+      DeepSeek__ApiKey: ${DEEPSEEK_API_KEY:-}
+      DeepSeek__BaseUrl: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DeepSeek__Model: ${DEEPSEEK_MODEL:-deepseek-chat}
 
   nginx:
     image: ${NGINX_IMAGE:?NGINX_IMAGE 未设置（deploy.sh update 会写进 .env）}

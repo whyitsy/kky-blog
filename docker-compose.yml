@@ -107,6 +107,18 @@ services:
       Jwt__Issuer: ${JWT_ISSUER:-blog-api}
       Jwt__Audience: ${JWT_AUDIENCE:-blog-frontend}
 
+      # SEO / 站点规范地址。开发默认 localhost；生产由 docker-compose.prod.yml 强制要求 .env 注入。
+      Site__PublicBaseUrl: ${SITE_PUBLIC_BASE_URL:-http://localhost:8080}
+
+      # DeepSeek slug 生成（Key 可空：为空时新内容走 fallback，回填端点会明确报错）。
+      DeepSeek__ApiKey: ${DEEPSEEK_API_KEY:-}
+      DeepSeek__BaseUrl: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
+      DeepSeek__Model: ${DEEPSEEK_MODEL:-deepseek-chat}
+
+      # 第一方分析：无 Cookie 回退 ID 的 HMAC 密钥。本地默认是公开的开发值；
+      # 生产必须由 docker-compose.prod.yml 强制要求 .env 注入随机值（≥32 字节）。
+      Analytics__VisitorHashSecret: ${ANALYTICS_VISITOR_HASH_SECRET:-dev-only-insecure-analytics-visitor-hash-secret-do-not-use-in-production-0123456789}
+
       # 第三方登录：非敏感值给默认值，Secret 从 .env 注入。
       # 只有 Enabled=true 且 ClientId/Secret/RedirectUri 齐全时应用才会启动。
       ExternalAuth__FrontendBaseUrl: ${EXTERNAL_AUTH_FRONTEND_BASE_URL:-http://localhost:8080}

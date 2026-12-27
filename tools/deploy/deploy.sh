@@ -157,13 +157,15 @@ setup_swap() {
 }
 
 write_env() {
+  local domain="${1:-}"
   if [ -f .env ]; then ok ".env 已存在，保留原密钥"; return 0; fi
   step "生成 .env"
-  local jwt pw tmp
+  local jwt pw analytics tmp
   jwt="$(openssl rand -base64 48 | tr -d '\n')"
   pw="$(openssl rand -base64 24 | tr -d '\n/+')"
+  analytics="$(openssl rand -base64 48 | tr -d '\n')"
   # 密钥为空时立刻失败：空密钥会一路装到 compose 才报错，那时 .env 已经落地了
-  [ -n "$jwt" ] && [ -n "$pw" ] || die "openssl 生成密钥失败"
+  [ -n "$jwt" ] && [ -n "$pw" ] && [ -n "$analytics" ] || die "openssl 生成密钥失败"
   tmp="$(mktemp)"
   (
     umask 077
@@ -175,6 +177,14 @@ POSTGRES_USER=kky
 POSTGRES_DB=blog_stage2
 JWT_ISSUER=blog-api
 JWT_AUDIENCE=blog-frontend
+# 规范域名（生产必须是 https://www.kkynet.site；裸域→www 由 Caddy 配置）
+SITE_PUBLIC_BASE_URL=$([ -n "$domain" ] && printf 'https://%s' "$domain" || true)
+# DeepSeek slug 生成（可不填；缺 Key 时新内容走 fallback、回填接口报错）
+DEEPSEEK_API_KEY=
+DEEPSEEK_BASE_URL=https://api.deepseek.com
+DEEPSEEK_MODEL=deepseek-chat
+# 第一方分析无 Cookie 回退 ID 的 HMAC 密钥
+ANALYTICS_VISITOR_HASH_SECRET=$analytics
 # 只监听回环，对外由宿主机 Caddy 终结 TLS 再转发
 HTTP_PORT=127.0.0.1:8080
 # GHCR 镜像前缀，update 用它拼镜像名；换 owner/仓库时改这一行
@@ -184,6 +194,28 @@ EOF
   mv "$tmp" .env
   chmod 600 .env
   ok ".env 已生成（权限 $(stat -c%a .env 2>/dev/null || stat -f%Lp .env)）"
+}
+
+# 新版本需要的 .env 变量：缺的补上（不覆盖已有值）。
+# $1 可选：域名；init 时用于补 SITE_PUBLIC_BASE_URL；update 时缺它则报错。
+ensure_new_env() {
+  local domain="${1:-}"
+  [ -f .env ] || return 0
+  if [ -z "$(env_get ANALYTICS_VISITOR_HASH_SECRET)" ]; then
+    env_set ANALYTICS_VISITOR_HASH_SECRET "$(openssl rand -base64 48 | tr -d '\n')"
+    ok "已补生成 ANALYTICS_VISITOR_HASH_SECRET"
+  fi
+  if [ -z "$(env_get SITE_PUBLIC_BASE_URL)" ]; then
+    if [ -n "$domain" ]; then
+      env_set SITE_PUBLIC_BASE_URL "https://$domain"
+      ok "已补 SITE_PUBLIC_BASE_URL=https://$domain"
+    else
+      die ".env 缺少 SITE_PUBLIC_BASE_URL。请先补上（生产如 https://www.kkynet.site），再执行 update"
+    fi
+  fi
+  if [ -z "$(env_get DEEPSEEK_API_KEY)" ] && ! grep -q '^DEEPSEEK_API_KEY=' .env; then
+    printf '  ! .env 未包含 DEEPSEEK_API_KEY：slug 自动生成/回填不可用，新内容将使用 fallback（可稍后补 Key）\n' >&2
+  fi
 }
 
 assert_memory_limit() {
@@ -204,7 +236,8 @@ cmd_init() {
   docker compose version >/dev/null 2>&1 || die "docker compose 不可用（需要 v2 插件）"
 
   setup_swap
-  write_env
+  write_env "$domain"
+  ensure_new_env "$domain"
 
   step "装载镜像包"
   gunzip -c "$tar" | docker load
@@ -234,6 +267,7 @@ cmd_update() {
   [ -f .env ] || die "当前目录没有 .env（应在 /opt/blog 下执行）"
   [ -f docker-compose.yml ] || die "当前目录没有 docker-compose.yml"
   [ -f docker-compose.prod.yml ] || die "当前目录没有 docker-compose.prod.yml（从 GHCR 更新需要它）"
+  ensure_new_env
 
   sha="${sha#:}"; sha="${sha#sha-}"
   local prefix; prefix="$(env_get IMAGE_PREFIX)"
