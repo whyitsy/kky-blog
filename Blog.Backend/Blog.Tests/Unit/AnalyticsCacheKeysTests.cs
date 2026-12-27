@@ -19,6 +19,9 @@ public sealed class AnalyticsCacheKeysTests
             CacheKeys.AnalyticsTraffic(From, To, "Asia/Shanghai"),
             CacheKeys.AnalyticsAudience(From, To, "Asia/Shanghai"),
             CacheKeys.AnalyticsSearch(From, To, "Asia/Shanghai"),
+            CacheKeys.AnalyticsContent(From, To, "Asia/Shanghai", 12),
+            CacheKeys.AnalyticsSeo("https://www.example.com"),
+            CacheKeys.AnalyticsOps(From, To, "Asia/Shanghai"),
         };
 
         // 版本段必须与其它缓存键同源（避免提升 Version 时 analytics 缓存静默不失效）
@@ -42,11 +45,28 @@ public sealed class AnalyticsCacheKeysTests
         Assert.NotEqual(overview, CacheKeys.AnalyticsTraffic(From, To, "Asia/Shanghai"));
         Assert.NotEqual(overview, CacheKeys.AnalyticsAudience(From, To, "Asia/Shanghai"));
         Assert.NotEqual(overview, CacheKeys.AnalyticsSearch(From, To, "Asia/Shanghai"));
+        Assert.NotEqual(overview, CacheKeys.AnalyticsContent(From, To, "Asia/Shanghai", 12));
+        Assert.NotEqual(overview, CacheKeys.AnalyticsOps(From, To, "Asia/Shanghai"));
 
         Assert.NotEqual(overview, CacheKeys.AnalyticsOverview(From, To.AddDays(1), "Asia/Shanghai"));
         Assert.NotEqual(overview, CacheKeys.AnalyticsOverview(From.AddDays(1), To, "Asia/Shanghai"));
         Assert.NotEqual(overview, CacheKeys.AnalyticsOverview(From, To, "UTC"));
         Assert.NotEqual(overview, CacheKeys.AnalyticsSearch(From, To, "UTC"));
+    }
+
+    [Fact]
+    public void 内容键区分陈旧阈值_Seo键区分规范域名()
+    {
+        var content12 = CacheKeys.AnalyticsContent(From, To, "Asia/Shanghai", 12);
+        var content24 = CacheKeys.AnalyticsContent(From, To, "Asia/Shanghai", 24);
+        Assert.NotEqual(content12, content24);
+        Assert.EndsWith(":s12", content12);
+        Assert.EndsWith(":s24", content24);
+
+        Assert.NotEqual(
+            CacheKeys.AnalyticsSeo("https://a.example"),
+            CacheKeys.AnalyticsSeo("https://b.example"));
+        Assert.StartsWith(CacheKeys.AnalyticsPrefix, CacheKeys.AnalyticsSeo("https://a.example"));
     }
 
     [Fact]

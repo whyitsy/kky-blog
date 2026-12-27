@@ -56,6 +56,7 @@ namespace Blog.Infrastructure
             services.AddScoped<ISiteQueryRepository, SiteQueryRepository>();
             services.AddScoped<ICollectionQueryRepository, CollectionQueryRepository>();
             services.AddScoped<IAnalyticsQueryRepository, AnalyticsQueryRepository>();
+            services.AddScoped<IDashboardQueryRepository, DashboardQueryRepository>();
 
             // ---------------------------------------------------------------- 匿名分析
             // 时间抽象：保留清理与访客回退派生按站点时区计算自然日，测试可替换。

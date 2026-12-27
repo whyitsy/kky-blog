@@ -3,6 +3,7 @@ using Blog.Application.Services.Auth;
 using Blog.Application.Services.Author;
 using Blog.Application.Services.Category;
 using Blog.Application.Services.Collection;
+using Blog.Application.Services.Dashboard;
 using Blog.Application.Services.Post;
 using Blog.Application.Services.Seo;
 using Blog.Application.Services.Site;
@@ -30,6 +31,7 @@ namespace Blog.Application
             // 第一方匿名分析：采集、后台聚合查询、保留清理
             services.AddScoped<IAnalyticsCollectService, AnalyticsCollectService>();
             services.AddScoped<IAnalyticsAdminService, AnalyticsAdminService>();
+            services.AddScoped<IDashboardService, DashboardService>();
             services.AddScoped<AnalyticsRetentionService>();
 
             return services;

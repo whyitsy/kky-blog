@@ -67,7 +67,9 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
         : { 'Content-Type': 'application/json', ...authHeader, ...init?.headers }
 
     res = await fetch(`${BASE}${path}`, { ...init, headers })
-  } catch {
+  } catch (e) {
+    // 主动取消（AbortController）不是网络异常，交给调用方按取消处理
+    if (isAbortError(e)) throw e
     throw new ApiError(-1, '网络异常，请检查后端服务是否启动')
   }
 
@@ -113,6 +115,29 @@ export function get<T>(path: string, params?: Record<string, string | number | b
         .join('&')
     : ''
   return request<T>(`${path}${qs}`)
+}
+
+/** 可取消的 GET（后台看板切范围/切换页签时中止旧请求，避免竞态与无用响应） */
+export function getWithSignal<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> | undefined,
+  signal?: AbortSignal,
+): Promise<T> {
+  const qs = params
+    ? '?' +
+      Object.entries(params)
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&')
+    : ''
+  return request<T>(`${path}${qs}`, { signal })
+}
+
+function isAbortError(e: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' && e instanceof DOMException && e.name === 'AbortError') ||
+    (typeof e === 'object' && e !== null && (e as { name?: string }).name === 'AbortError')
+  )
 }
 
 export function post<T>(path: string, body?: unknown): Promise<T> {
