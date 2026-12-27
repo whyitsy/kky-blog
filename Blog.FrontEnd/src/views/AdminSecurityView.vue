@@ -191,7 +191,9 @@ function formatTime(value: string | null): string {
 }
 
 .security-intro {
-  max-width: 760px;
+  /* 纯说明文字保留可读行宽（避免 4K 下单行过长），绑定卡片网格仍铺满可用宽度 */
+  max-width: 72ch;
+  line-height: 1.6;
 }
 
 .binding-grid {

@@ -560,250 +560,257 @@ function submit() {
       </button>
     </div>
 
-    <label class="field">
-      <span class="field-label">标题 <em class="required">*</em></span>
-      <input v-model="title" class="input" type="text" maxlength="200" placeholder="给文章起一个清晰的标题" />
-      <small v-if="titleError" class="hint-error">{{ titleError }}</small>
-      <small v-else class="hint">{{ title.length }} / 200</small>
-    </label>
+    <!-- 宽屏（≥1600px）双栏：主编辑列 + URL/SEO/发布侧栏；中等宽度自动退化为单栏 -->
+    <div class="pe-layout">
+      <div class="pe-main">
+        <label class="field">
+          <span class="field-label">标题 <em class="required">*</em></span>
+          <input v-model="title" class="input" type="text" maxlength="200" placeholder="给文章起一个清晰的标题" />
+          <small v-if="titleError" class="hint-error">{{ titleError }}</small>
+          <small v-else class="hint">{{ title.length }} / 200</small>
+        </label>
 
-    <label class="field">
-      <span class="field-label">摘要</span>
-      <!-- maxlength 与字数显示都是必须的：
-           以前这里是 rows="2" 且两者皆无，粘贴长文本时只露两行，
-           用户根本看不出真实长度，结果一路提交到数据库才报错。
-           上限 200 与后端 FieldLimits.PostSummary / Posts.Summary 列宽保持一致。 -->
-      <textarea
-        v-model="summary"
-        class="textarea"
-        rows="3"
-        maxlength="200"
-        placeholder="可选：留空将自动取正文前 50 字"
-      />
-      <small class="hint">已填 {{ summary.length }} / 200 · 留空则自动取正文前 50 字</small>
-    </label>
-
-    <div class="field">
-      <span class="field-label">封面图</span>
-      <div class="media-picker">
-        <div class="media-preview" :class="{ empty: !coverImage }">
-          <img v-if="coverImage" :src="coverImage" alt="封面预览" />
-          <span v-else>未设置</span>
-        </div>
-        <div class="media-picker-actions">
-          <div class="media-picker-buttons">
-            <label class="btn btn-sm">
-              {{ uploadingCover ? '上传中...' : coverImage ? '更换封面' : '上传封面' }}
-              <input type="file" :accept="ACCEPT_IMAGE" hidden :disabled="uploadingCover" @change="onPickCover" />
-            </label>
-            <button
-              v-if="coverImage"
-              type="button"
-              class="btn btn-sm btn-ghost"
-              :disabled="uploadingCover"
-              @click="coverImage = ''"
-            >
-              移除封面
-            </button>
-          </div>
-          <small class="hint">封面只能上传设置；不设置时列表卡片使用内置渐变占位</small>
-        </div>
-      </div>
-    </div>
-
-    <div class="row">
-      <label class="field">
-        <span class="field-label">分类</span>
-        <select v-model="categoryId" class="select">
-          <option :value="null">未分类</option>
-          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
-        </select>
-      </label>
-
-      <div v-if="canManageTaxonomy" class="field">
-        <span class="field-label">快速新建分类</span>
-        <div class="form-actions">
-          <input v-model="newCategoryName" class="input" type="text" placeholder="分类名" @keyup.enter="addCategory" />
-          <button type="button" class="btn btn-sm" :disabled="!newCategoryName.trim()" @click="addCategory">添加</button>
-        </div>
-      </div>
-    </div>
-
-    <div class="field">
-      <span class="field-label">标签（多选）</span>
-      <div class="chip-pool">
-        <button
-          v-for="t in tags"
-          :key="t.id"
-          type="button"
-          class="chip"
-          :class="{ active: selectedTagIds.includes(t.id) }"
-          @click="toggleTag(t.id)"
-        >
-          {{ t.name }}
-        </button>
-        <span v-if="!tags.length" class="hint">
-          {{ canManageTaxonomy ? '还没有标签，下方新建' : '还没有标签，请联系管理员创建' }}
-        </span>
-      </div>
-      <!-- 与「快速新建分类」保持一致的可见标签，避免只有占位符导致的可发现性问题 -->
-      <div v-if="canManageTaxonomy" class="inline-add">
-        <span class="hint">快速新建标签</span>
-        <input v-model="newTagName" class="input" type="text" placeholder="新标签名" @keyup.enter="addTag" />
-        <button type="button" class="btn btn-sm" :disabled="!newTagName.trim()" @click="addTag">添加</button>
-      </div>
-    </div>
-
-    <!-- 专栏（多选）：一篇文章可属于多个专栏。专栏是内容组织者，作者也可挂载 -->
-    <div class="field">
-      <span class="field-label">所属专栏（可多选）</span>
-      <div class="chip-pool">
-        <button
-          v-for="c in collections"
-          :key="c.id"
-          type="button"
-          class="chip"
-          :class="{ active: selectedCollectionIds.includes(c.id) }"
-          @click="toggleCollection(c.id)"
-        >
-          {{ c.title }}
-        </button>
-        <span v-if="!collections.length" class="hint">
-          还没有专栏，请管理员在「专栏管理」中创建
-        </span>
-      </div>
-    </div>
-
-    <!-- URL 与 SEO：slug 与文章级 SEO 字段（都可空；留空时后端按回退规则处理） -->
-    <section class="pe-seo">
-      <header class="pe-seo-head">
-        <h3 class="pe-seo-title">URL 与 SEO</h3>
-        <p class="hint">
-          留空不会阻止保存：slug 由后端自动生成（编辑时保留原值），SEO 标题/Meta
-          描述缺省回退文章标题/摘要，OG 图缺省回退封面或站点默认图。
-        </p>
-      </header>
-
-      <label class="field">
-        <span class="field-label">Slug（URL 地址）</span>
-        <input
-          v-model="slug"
-          class="input"
-          type="text"
-          maxlength="200"
-          autocomplete="off"
-          spellcheck="false"
-          placeholder="如 hello-world；留空自动生成"
-        />
-        <small v-if="slugError" class="hint-error">{{ slugError }}</small>
-        <small v-else class="hint">{{ slugHint }}</small>
-        <small v-if="!slugError && publicPath" class="hint">
-          公开地址预览：<code>{{ publicPath }}</code>
-        </small>
-      </label>
-
-      <label class="field">
-        <span class="field-label">SEO 标题</span>
-        <input
-          v-model="seoTitle"
-          class="input"
-          type="text"
-          maxlength="200"
-          placeholder="可选：搜索结果与分享标题；留空回退文章标题"
-        />
-        <small
-          :class="
-            seoTitleState.invalid
-              ? 'hint-error'
-              : seoTitleState.warning
-                ? 'hint-warn'
-                : 'hint'
-          "
-        >
-          {{ seoTitleState.text }}
-        </small>
-      </label>
-
-      <label class="field">
-        <span class="field-label">Meta 描述</span>
-        <textarea
-          v-model="metaDescription"
-          class="textarea"
-          rows="3"
-          maxlength="300"
-          placeholder="可选：搜索结果与分享摘要；留空由标题/摘要自动回退"
-        />
-        <small
-          :class="
-            metaDescriptionState.invalid
-              ? 'hint-error'
-              : metaDescriptionState.warning
-                ? 'hint-warn'
-                : 'hint'
-          "
-        >
-          {{ metaDescriptionState.text }}
-        </small>
-      </label>
-
-      <div class="field">
-        <span class="field-label">OG 图（社交分享图）</span>
-        <div class="seo-og-row">
-          <input
-            v-model="ogImage"
-            class="input"
-            type="text"
+        <label class="field">
+          <span class="field-label">摘要</span>
+          <!-- maxlength 与字数显示都是必须的：
+               以前这里是 rows="2" 且两者皆无，粘贴长文本时只露两行，
+               用户根本看不出真实长度，结果一路提交到数据库才报错。
+               上限 200 与后端 FieldLimits.PostSummary / Posts.Summary 列宽保持一致。 -->
+          <textarea
+            v-model="summary"
+            class="textarea"
+            rows="3"
             maxlength="200"
-            autocomplete="off"
-            spellcheck="false"
-            placeholder="/api/files/...（留空回退封面或站点默认图）"
+            placeholder="可选：留空将自动取正文前 50 字"
           />
-          <label class="btn btn-sm">
-            {{ uploadingOgImage ? '上传中...' : ogImage ? '更换图片' : '上传图片' }}
-            <input
-              type="file"
-              :accept="ACCEPT_IMAGE"
-              hidden
-              :disabled="uploadingOgImage"
-              @change="onPickOgImage"
-            />
-          </label>
-          <button
-            v-if="ogImage"
-            type="button"
-            class="btn btn-sm btn-ghost"
-            :disabled="uploadingOgImage"
-            @click="ogImage = ''"
-          >
-            移除
-          </button>
+          <small class="hint">已填 {{ summary.length }} / 200 · 留空则自动取正文前 50 字</small>
+        </label>
+
+        <div class="field">
+          <span class="field-label">封面图</span>
+          <div class="media-picker">
+            <div class="media-preview" :class="{ empty: !coverImage }">
+              <img v-if="coverImage" :src="coverImage" alt="封面预览" />
+              <span v-else>未设置</span>
+            </div>
+            <div class="media-picker-actions">
+              <div class="media-picker-buttons">
+                <label class="btn btn-sm">
+                  {{ uploadingCover ? '上传中...' : coverImage ? '更换封面' : '上传封面' }}
+                  <input type="file" :accept="ACCEPT_IMAGE" hidden :disabled="uploadingCover" @change="onPickCover" />
+                </label>
+                <button
+                  v-if="coverImage"
+                  type="button"
+                  class="btn btn-sm btn-ghost"
+                  :disabled="uploadingCover"
+                  @click="coverImage = ''"
+                >
+                  移除封面
+                </button>
+              </div>
+              <small class="hint">封面只能上传设置；不设置时列表卡片使用内置渐变占位</small>
+            </div>
+          </div>
         </div>
-        <small v-if="ogImageError" class="hint-error">{{ ogImageError }}</small>
-        <small v-else class="hint">
-          只允许本站上传的图片（地址须以 /api/files/ 开头）；不填时回退为封面图 / 站点默认分享图
-        </small>
+
+        <div class="row">
+          <label class="field">
+            <span class="field-label">分类</span>
+            <select v-model="categoryId" class="select">
+              <option :value="null">未分类</option>
+              <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+            </select>
+          </label>
+
+          <div v-if="canManageTaxonomy" class="field">
+            <span class="field-label">快速新建分类</span>
+            <div class="form-actions">
+              <input v-model="newCategoryName" class="input" type="text" placeholder="分类名" @keyup.enter="addCategory" />
+              <button type="button" class="btn btn-sm" :disabled="!newCategoryName.trim()" @click="addCategory">添加</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">标签（多选）</span>
+          <div class="chip-pool">
+            <button
+              v-for="t in tags"
+              :key="t.id"
+              type="button"
+              class="chip"
+              :class="{ active: selectedTagIds.includes(t.id) }"
+              @click="toggleTag(t.id)"
+            >
+              {{ t.name }}
+            </button>
+            <span v-if="!tags.length" class="hint">
+              {{ canManageTaxonomy ? '还没有标签，下方新建' : '还没有标签，请联系管理员创建' }}
+            </span>
+          </div>
+          <!-- 与「快速新建分类」保持一致的可见标签，避免只有占位符导致的可发现性问题 -->
+          <div v-if="canManageTaxonomy" class="inline-add">
+            <span class="hint">快速新建标签</span>
+            <input v-model="newTagName" class="input" type="text" placeholder="新标签名" @keyup.enter="addTag" />
+            <button type="button" class="btn btn-sm" :disabled="!newTagName.trim()" @click="addTag">添加</button>
+          </div>
+        </div>
+
+        <!-- 专栏（多选）：一篇文章可属于多个专栏。专栏是内容组织者，作者也可挂载 -->
+        <div class="field">
+          <span class="field-label">所属专栏（可多选）</span>
+          <div class="chip-pool">
+            <button
+              v-for="c in collections"
+              :key="c.id"
+              type="button"
+              class="chip"
+              :class="{ active: selectedCollectionIds.includes(c.id) }"
+              @click="toggleCollection(c.id)"
+            >
+              {{ c.title }}
+            </button>
+            <span v-if="!collections.length" class="hint">
+              还没有专栏，请管理员在「专栏管理」中创建
+            </span>
+          </div>
+        </div>
+
+        <div class="field">
+          <span class="field-label">正文 <em class="required">*</em> · Markdown · 约 {{ readMinutes }} 分钟阅读</span>
+          <textarea v-model="content" class="textarea content-input" rows="14" placeholder="支持 Markdown：## 标题、- 列表、```代码块``` 等" />
+          <small v-if="contentError" class="hint-error">{{ contentError }}</small>
+          <small v-else class="hint">{{ wordCount }} 字</small>
+          <small class="hint">
+            支持 front matter：title / summary / description / slug / seoTitle / metaDescription / ogImage /
+            tags / category / cover / draft；description 同时作为 Meta 描述，摘要保留 summary → description → excerpt
+            回退；管理员导入时会自动创建缺失的标签与分类
+          </small>
+          <small class="hint">
+            正文里的在线图片（语雀 CDN、站外）会自动下载并转存到本站；本地相对路径图片在导入后可选文件夹上传
+          </small>
+        </div>
       </div>
-    </section>
 
-    <div class="field">
-      <span class="field-label">正文 <em class="required">*</em> · Markdown · 约 {{ readMinutes }} 分钟阅读</span>
-      <textarea v-model="content" class="textarea content-input" rows="14" placeholder="支持 Markdown：## 标题、- 列表、```代码块``` 等" />
-      <small v-if="contentError" class="hint-error">{{ contentError }}</small>
-      <small v-else class="hint">{{ wordCount }} 字</small>
-      <small class="hint">
-        支持 front matter：title / summary / description / slug / seoTitle / metaDescription / ogImage /
-        tags / category / cover / draft；description 同时作为 Meta 描述，摘要保留 summary → description → excerpt
-        回退；管理员导入时会自动创建缺失的标签与分类
-      </small>
-      <small class="hint">
-        正文里的在线图片（语雀 CDN、站外）会自动下载并转存到本站；本地相对路径图片在导入后可选文件夹上传
-      </small>
+      <aside class="pe-side" aria-label="URL、SEO 与发布设置">
+        <!-- URL 与 SEO：slug 与文章级 SEO 字段（都可空；留空时后端按回退规则处理） -->
+        <section class="pe-seo">
+          <header class="pe-seo-head">
+            <h3 class="pe-seo-title">URL 与 SEO</h3>
+            <p class="hint">
+              留空不会阻止保存：slug 由后端自动生成（编辑时保留原值），SEO 标题/Meta
+              描述缺省回退文章标题/摘要，OG 图缺省回退封面或站点默认图。
+            </p>
+          </header>
+
+          <label class="field">
+            <span class="field-label">Slug（URL 地址）</span>
+            <input
+              v-model="slug"
+              class="input"
+              type="text"
+              maxlength="200"
+              autocomplete="off"
+              spellcheck="false"
+              placeholder="如 hello-world；留空自动生成"
+            />
+            <small v-if="slugError" class="hint-error">{{ slugError }}</small>
+            <small v-else class="hint">{{ slugHint }}</small>
+            <small v-if="!slugError && publicPath" class="hint">
+              公开地址预览：<code>{{ publicPath }}</code>
+            </small>
+          </label>
+
+          <label class="field">
+            <span class="field-label">SEO 标题</span>
+            <input
+              v-model="seoTitle"
+              class="input"
+              type="text"
+              maxlength="200"
+              placeholder="可选：搜索结果与分享标题；留空回退文章标题"
+            />
+            <small
+              :class="
+                seoTitleState.invalid
+                  ? 'hint-error'
+                  : seoTitleState.warning
+                    ? 'hint-warn'
+                    : 'hint'
+              "
+            >
+              {{ seoTitleState.text }}
+            </small>
+          </label>
+
+          <label class="field">
+            <span class="field-label">Meta 描述</span>
+            <textarea
+              v-model="metaDescription"
+              class="textarea"
+              rows="3"
+              maxlength="300"
+              placeholder="可选：搜索结果与分享摘要；留空由标题/摘要自动回退"
+            />
+            <small
+              :class="
+                metaDescriptionState.invalid
+                  ? 'hint-error'
+                  : metaDescriptionState.warning
+                    ? 'hint-warn'
+                    : 'hint'
+              "
+            >
+              {{ metaDescriptionState.text }}
+            </small>
+          </label>
+
+          <div class="field">
+            <span class="field-label">OG 图（社交分享图）</span>
+            <div class="seo-og-row">
+              <input
+                v-model="ogImage"
+                class="input"
+                type="text"
+                maxlength="200"
+                autocomplete="off"
+                spellcheck="false"
+                placeholder="/api/files/...（留空回退封面或站点默认图）"
+              />
+              <label class="btn btn-sm">
+                {{ uploadingOgImage ? '上传中...' : ogImage ? '更换图片' : '上传图片' }}
+                <input
+                  type="file"
+                  :accept="ACCEPT_IMAGE"
+                  hidden
+                  :disabled="uploadingOgImage"
+                  @change="onPickOgImage"
+                />
+              </label>
+              <button
+                v-if="ogImage"
+                type="button"
+                class="btn btn-sm btn-ghost"
+                :disabled="uploadingOgImage"
+                @click="ogImage = ''"
+              >
+                移除
+              </button>
+            </div>
+            <small v-if="ogImageError" class="hint-error">{{ ogImageError }}</small>
+            <small v-else class="hint">
+              只允许本站上传的图片（地址须以 /api/files/ 开头）；不填时回退为封面图 / 站点默认分享图
+            </small>
+          </div>
+        </section>
+
+        <label v-if="mode === 'create'" class="switch">
+          <input v-model="publish" type="checkbox" />
+          <span>创建后立即发布（未勾选则为草稿）</span>
+        </label>
+      </aside>
     </div>
-
-    <label v-if="mode === 'create'" class="switch">
-      <input v-model="publish" type="checkbox" />
-      <span>创建后立即发布（未勾选则为草稿）</span>
-    </label>
 
     <p v-if="inlineError" class="banner banner-error">{{ inlineError }}</p>
 
@@ -822,8 +829,50 @@ function submit() {
 
 <style scoped>
 .post-editor {
-  max-width: 880px;
-  margin: 0 auto;
+  /* 不再限制 880px：中等宽度单栏吃满容器；≥1600px 由 .pe-layout 切为双栏 */
+  width: 100%;
+  max-width: none;
+  margin: 0;
+}
+
+/* 编辑区栅格：默认单栏；宽屏主编辑列 + URL/SEO/发布侧栏并排 */
+.pe-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-4);
+  align-items: start;
+}
+
+.pe-main,
+.pe-side {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+@media (min-width: 1600px) {
+  .pe-layout {
+    grid-template-columns: minmax(0, 1.65fr) minmax(360px, 1fr);
+    gap: var(--space-8);
+  }
+  .pe-side {
+    /* 与主列之间加一条竖向分隔线；侧栏自带顶部虚线，宽屏下改由左侧分隔线承担 */
+    padding-left: var(--space-8);
+    border-left: 1px dashed var(--border-subtle);
+  }
+  .pe-side .pe-seo {
+    padding-top: 0;
+    border-top: 0;
+  }
+  /* 超宽屏下说明文字保持可读行宽，不随表单拉成超长单行 */
+  .pe-main .field > .hint,
+  .pe-main .field > .hint-error,
+  .pe-side .field > .hint,
+  .pe-side .field > .hint-error,
+  .pe-seo-head .hint {
+    max-width: 88ch;
+  }
 }
 
 .pe-head {
