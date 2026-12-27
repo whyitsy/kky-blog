@@ -5,6 +5,7 @@ import { useSearchStore } from '@/stores/app'
 import { searchPosts } from '@/api/posts'
 import { createUuid, trackSearchResultClick, trackSearchSubmit } from '@/utils/analytics'
 import { postPath } from '@/utils/seo'
+import { formatSiteDate } from '@/utils/date'
 import type { PostListItemDto } from '@/types'
 
 /**
@@ -123,7 +124,7 @@ function escapeHtml(s: string) {
 
 function formatDate(iso: string | null) {
   if (!iso) return ''
-  return new Date(iso).toLocaleDateString('zh-CN')
+  return formatSiteDate(iso)
 }
 </script>
 

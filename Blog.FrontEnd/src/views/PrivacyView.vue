@@ -13,7 +13,24 @@ import type { AnalyticsPrivacyState } from '@/utils/analytics'
  * 隐私与统计说明页：公开静态页，同时提供“退出统计 / 恢复统计”控制。
  * 页面本身是公开路由；数据就绪（静态页面）后照常上报 page_view（若未被隐私条件拦截）。
  */
-const state = ref<AnalyticsPrivacyState>(getAnalyticsPrivacyState())
+/**
+ * SSR 与客户端首次 hydration 使用同一份“占位状态”（不读 navigator/localStorage），
+ * mounted 后再读取真实隐私状态，避免服务端/浏览器首屏文案不一致的 hydration mismatch。
+ */
+const EMPTY_PRIVACY_STATE: AnalyticsPrivacyState = {
+  enabled: false,
+  optedOut: false,
+  localOptedOut: false,
+  serverOptOut: false,
+  dnt: false,
+  gpc: false,
+  webdriver: false,
+  authenticated: false,
+  privateRoute: false,
+  trackingActive: false,
+}
+const state = ref<AnalyticsPrivacyState>({ ...EMPTY_PRIVACY_STATE })
+const mounted = ref(false)
 const busy = ref(false)
 const feedback = ref<{ tone: 'ok' | 'err' | 'notice'; text: string } | null>(null)
 
@@ -23,6 +40,7 @@ function refreshState() {
 
 const stopReasons = computed(() => {
   const reasons: string[] = []
+  if (!mounted.value) return reasons
   if (state.value.dnt) reasons.push('浏览器 Do Not Track')
   if (state.value.gpc) reasons.push('浏览器全局隐私控制（GPC）')
   if (state.value.localOptedOut) reasons.push('本设备退出标记')
@@ -33,6 +51,7 @@ const stopReasons = computed(() => {
 })
 
 const statusText = computed(() => {
+  if (!mounted.value) return '统计状态将在浏览器脚本加载后显示。'
   if (state.value.trackingActive) return '统计采集正常运行中。'
   if (state.value.optedOut) return '统计已退出：本设备不再发送统计事件。'
   if (state.value.dnt || state.value.gpc) return '浏览器隐私信号已生效，统计已停止发送。'
@@ -88,6 +107,7 @@ async function handleOptIn() {
 }
 
 onMounted(() => {
+  mounted.value = true
   refreshState()
   trackPageReady({ routeName: 'privacy', targetType: 'other' })
 })
@@ -108,8 +128,8 @@ onMounted(() => {
         <h2 id="privacy-status-title">您的统计状态</h2>
         <div class="privacy-status">
           <p class="privacy-status-line">
-            <span class="badge" :class="state.trackingActive ? 'badge-success' : 'badge-warning'">
-              {{ state.trackingActive ? '采集中' : '已停止' }}
+            <span class="badge" :class="mounted && state.trackingActive ? 'badge-success' : 'badge-warning'">
+              {{ !mounted ? '读取中' : state.trackingActive ? '采集中' : '已停止' }}
             </span>
             <span>{{ statusText }}</span>
           </p>
@@ -263,6 +283,24 @@ onMounted(() => {
                 <td>浏览器 sessionStorage，按标签页隔离</td>
                 <td>随标签页关闭清除</td>
                 <td>同一标签页 30 秒内同一路径页面浏览去重；只保存路径与时间戳，不含身份信息。</td>
+              </tr>
+              <tr>
+                <td><code class="code">blog-ui-theme</code></td>
+                <td>第一方 UI 偏好 Cookie（前端可读，非 HttpOnly）与 localStorage</td>
+                <td>1 年</td>
+                <td>
+                  保存您选择的页面主题（如 aurora / paper）；用于服务端按同一主题渲染页面、避免首屏主题闪烁。
+                  不包含身份信息，也不用于统计或追踪。
+                </td>
+              </tr>
+              <tr>
+                <td><code class="code">blog-ui-mode</code></td>
+                <td>第一方 UI 偏好 Cookie（前端可读，非 HttpOnly）与 localStorage</td>
+                <td>1 年</td>
+                <td>
+                  保存您选择的亮色/暗色配色模式；与主题 Cookie 配合供服务端渲染与主题切换使用。
+                  不包含身份信息，也不用于统计或追踪。
+                </td>
               </tr>
             </tbody>
           </table>

@@ -12,30 +12,86 @@
       rel="stylesheet"
     />
     <!-- 首屏主题防闪烁：在样式与 JS 模块加载前，把持久化的主题/配色写到 <html>。
-         localStorage 的键名必须与 src/ui/runtime/store.ts 保持一致。
+         优先读取第一方可读 Cookie（SSR 服务端按同一 Cookie 渲染），旧版 localStorage 作为迁移兼容；
+         如果只有 localStorage 没有 Cookie，这里同步补写 Cookie，让下一次服务端渲染命中同一主题。
          默认值来自 .env 的 VITE_DEFAULT_THEME / VITE_DEFAULT_COLOR_MODE（Vite 构建期替换）。
-         这里只能同步内联（不能用模块），否则会先渲染默认主题再跳到用户选择。 -->
+         这里只能同步内联（不能用模块），否则会先渲染默认主题再跳到用户选择。
+         Cookie 键名必须与 src/utils/cookies.ts、src/ui/runtime/store.ts 保持一致。 -->
     <script>
       ;(function () {
         var root = document.documentElement
         var theme = '%VITE_DEFAULT_THEME%' || 'aurora'
         var mode = '%VITE_DEFAULT_COLOR_MODE%' || 'dark'
+        function readCookie(name) {
+          var parts = document.cookie ? document.cookie.split(';') : []
+          for (var i = 0; i < parts.length; i++) {
+            var part = parts[i]
+            var index = part.indexOf('=')
+            if (index <= 0) continue
+            if (part.slice(0, index).trim() !== name) continue
+            var raw = part.slice(index + 1).trim()
+            try {
+              return decodeURIComponent(raw)
+            } catch (e) {
+              return raw
+            }
+          }
+          return ''
+        }
+        function writeCookie(name, value) {
+          try {
+            var secure = location.protocol === 'https:' ? '; Secure' : ''
+            document.cookie =
+              name +
+              '=' +
+              encodeURIComponent(value) +
+              '; Path=/; Max-Age=31536000; SameSite=Lax' +
+              secure
+          } catch (e) {
+            /* Cookie 不可写时本次会话仍使用内存中的主题 */
+          }
+        }
         try {
-          theme = localStorage.getItem('blog-ui-theme') || theme
-          mode = localStorage.getItem('blog-ui-mode') || mode
+          var cookieTheme = readCookie('blog-ui-theme')
+          var cookieMode = readCookie('blog-ui-mode')
+          var storedTheme = ''
+          var storedMode = ''
+          try {
+            storedTheme = localStorage.getItem('blog-ui-theme') || ''
+            storedMode = localStorage.getItem('blog-ui-mode') || ''
+          } catch (e) {
+            /* localStorage 不可用（隐私模式）时忽略 */
+          }
+          if (cookieTheme) {
+            theme = cookieTheme
+          } else if (storedTheme) {
+            theme = storedTheme
+            writeCookie('blog-ui-theme', theme)
+          }
+          if (cookieMode) {
+            mode = cookieMode
+          } else if (storedMode) {
+            mode = storedMode
+            writeCookie('blog-ui-mode', mode)
+          }
         } catch (e) {
-          /* localStorage 不可用（隐私模式）时使用构建期默认值 */
+          /* 读取失败时使用构建期默认值 */
         }
         root.dataset.uiTheme = theme
         root.dataset.colorMode = mode
       })()
     </script>
+    <!-- SSR 入口会把页面的 title/meta/canonical/OG/JSON-LD 注入到这里。
+         纯 SPA（后台/登录等 Nginx fallback）下这里保持注释，由 @unhead/vue 客户端接管。 -->
+    <!--app-head-->
     <!-- 站点名来自 .env 的 VITE_SITE_NAME（Vite 会在构建时替换占位符）。
-         它是公开信息，不是密钥 —— VITE_ 前缀的变量会被打进客户端产物。 -->
+         静态 title 仅作 SPA 兜底；SSR 响应会替换掉它并输出 head 管理器生成的唯一 title。 -->
     <title>%VITE_SITE_NAME%</title>
   </head>
   <body>
-    <div id="app"></div>
-    <script type="module" src="/src/main.ts"></script>
+    <div id="app"><!--app-html--></div>
+    <!-- SSR 首屏状态（Pinia 数据 + 站点配置 + 运行时配置 + 主题），由 SSR 入口注入并转义；纯 SPA 下为空注释 -->
+    <!--app-state-->
+    <script type="module" src="/src/entry-client.ts"></script>
   </body>
 </html>

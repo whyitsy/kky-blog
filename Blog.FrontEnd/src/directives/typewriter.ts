@@ -60,6 +60,10 @@ function stop(el: HTMLElement) {
 }
 
 export const typewriter: Directive<HTMLElement, string[]> = {
+  // SSR：服务端不执行打字机副作用，只输出占位元素内容（客户端 mounted 后才启动动画）
+  getSSRProps() {
+    return {}
+  },
   mounted(el, binding) {
     start(el, Array.isArray(binding.value) ? binding.value : [String(binding.value)])
   },

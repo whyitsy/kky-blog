@@ -15,9 +15,10 @@
 #   策略偏向「构建」。写 `missing` = 本地没有才去拉，
 #   配合 deploy.sh 里**先 pull 再 up** 的顺序，就绝不会尝试构建。
 #
-# ⚠️ 这两个变量由 deploy.sh update 写进 .env，形如：
+# ⚠️ 这三个变量由 deploy.sh update 写进 .env，形如：
 #     WEBAPI_IMAGE=ghcr.io/<owner>/<repo>-webapi:<commit-sha>
 #     NGINX_IMAGE=ghcr.io/<owner>/<repo>-nginx:<commit-sha>
+#     SSR_IMAGE=ghcr.io/<owner>/<repo>-ssr:<commit-sha>
 #   用 `:?` 强制要求它们存在 —— 缺失时直接报错退出，而不是悄悄回退到
 #   本机构建的 `blog-webapi:local`（那会让你以为部署成功了，其实跑的是旧镜像）。
 # ============================================================================
@@ -33,6 +34,16 @@ services:
       DeepSeek__ApiKey: ${DEEPSEEK_API_KEY:-}
       DeepSeek__BaseUrl: ${DEEPSEEK_BASE_URL:-https://api.deepseek.com}
       DeepSeek__Model: ${DEEPSEEK_MODEL:-deepseek-chat}
+
+  ssr:
+    image: ${SSR_IMAGE:?SSR_IMAGE 未设置（deploy.sh update 会写进 .env）}
+    pull_policy: missing
+    environment:
+      # 生产强制严格校验：https 规范域名 + 不能是 localhost/回环地址
+      NODE_ENV: production
+      SITE_PUBLIC_BASE_URL: ${SITE_PUBLIC_BASE_URL:?SITE_PUBLIC_BASE_URL 未设置（生产应填 https://www.kkynet.site）}
+      SSR_API_BASE: http://webapi:8080
+      SSR_INTERNAL_TOKEN: ${SSR_INTERNAL_TOKEN:-}
 
   nginx:
     image: ${NGINX_IMAGE:?NGINX_IMAGE 未设置（deploy.sh update 会写进 .env）}

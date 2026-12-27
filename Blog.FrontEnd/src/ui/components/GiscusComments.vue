@@ -32,18 +32,26 @@ function loadGiscus() {
   container.value.appendChild(script)
 }
 
-// 主题切换会改 <html data-color-mode>，此时重载 iframe 让评论配色跟随
-const observer = new MutationObserver(() => loadGiscus())
+// 主题切换会改 <html data-color-mode>，此时重载 iframe 让评论配色跟随。
+// MutationObserver 只在浏览器 mounted 后创建：SSR 阶段没有 document/MutationObserver，
+// 服务端 HTML 里也不包含 Giscus iframe 内容（评论区只在客户端挂载）。
+let observer: MutationObserver | null = null
 
 onMounted(() => {
   loadGiscus()
-  observer.observe(document.documentElement, {
-    attributes: true,
-    attributeFilter: ['data-color-mode'],
-  })
+  if (typeof MutationObserver !== 'undefined') {
+    observer = new MutationObserver(() => loadGiscus())
+    observer.observe(document.documentElement, {
+      attributes: true,
+      attributeFilter: ['data-color-mode'],
+    })
+  }
 })
 
-onBeforeUnmount(() => observer.disconnect())
+onBeforeUnmount(() => {
+  observer?.disconnect()
+  observer = null
+})
 </script>
 
 <template>

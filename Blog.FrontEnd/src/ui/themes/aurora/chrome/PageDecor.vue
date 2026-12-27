@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
 
 /**
  * Aurora 页面背景装饰层（方案 A：极光星屑 + 软云，可选内容背景图）。
@@ -18,6 +19,7 @@ import { useSiteStore } from '@/stores/site'
 const stars = ['star-1', 'star-2', 'star-3', 'star-4', 'star-5']
 
 const site = useSiteStore()
+const runtime = useRuntimeStore()
 const contentBackgrounds = computed(() => site.config?.contentBackgrounds ?? [])
 const pickedContentBackground = ref('')
 
@@ -34,7 +36,9 @@ watch(
       return
     }
     if (!list.includes(pickedContentBackground.value)) {
-      pickedContentBackground.value = list[Math.floor(Math.random() * list.length)] ?? ''
+      // 与 HeroSection 用同一 SSR 种子但不同偏移，服务端/客户端选择一致
+      const seed = Math.abs(Math.floor(runtime.visualSeed)) || 0
+      pickedContentBackground.value = list[(seed + 1) % list.length] ?? ''
     }
   },
   { immediate: true },

@@ -22,10 +22,10 @@
 | 密码 | PBKDF2-HMAC-SHA512 | 框架内置实现，零三方依赖 |
 | 图片 | SixLabors.ImageSharp 3.x | 上传转 WebP |
 | 日志 | Serilog → 控制台 + 按天滚动文件 | 保留 30 天，挂 `logs` 卷 |
-| 前端 | Vue 3 + TypeScript + Vite 8 + Pinia + vue-router | `marked` + `DOMPurify` 渲染 Markdown |
-| 网关 | Nginx（容器内） | 静态文件 + `/api` 反代 + SPA fallback |
+| 前端 | Vue 3 + TypeScript + Vite 8 + Pinia + vue-router | 公开页 **Vite SSR**（Node 24，256 MB 上限）+ 后台 SPA；`marked` + `isomorphic-dompurify` 渲染/净化 Markdown，`@unhead/vue` 管理 head |
+| 网关 | Nginx（容器内） | 公开页反代 SSR、后台 SPA fallback、静态资源、`/api` 与 SEO 端点反代 |
 | TLS | 宿主机 Caddy | 自动申请/续期证书，反代到 `127.0.0.1:8080` |
-| 编排 | Docker Compose（`nginx` / `webapi` / `pgsql` / `redis`） | 单机，2 核 2G 起 |
+| 编排 | Docker Compose（`nginx` / `ssr` / `webapi` / `pgsql` / `redis`） | 单机，2 核 2G 起 |
 | CI/CD | GitHub Actions → GHCR → SSH 部署 | 六个作业；**只有推 `v*` tag 才碰生产** |
 
 ---
@@ -47,12 +47,19 @@
 │   ├── src/stores/                # Pinia：auth / search / site
 │   ├── src/ui/                    # ★ 独立 UI 层：foundation（Token/通用类）+ 主题插件（aurora/paper）+ 切换器
 │   ├── src/views/                 # 数据控制器（公开站只组装 Page Model，视觉在 src/ui）
-│   ├── src/utils/markdown.ts      # marked + DOMPurify（XSS 防线在前端这一层）
+│   ├── src/entry-client.ts        # 浏览器入口：hydrate / 后台 SPA / 埋点与认证接线
+│   ├── src/entry-server.ts        # SSR 入口：每请求新建 app/router/pinia/head
+│   ├── src/seo/                   # 纯函数 SEO 元数据构建（title/description/canonical/OG/JSON-LD）
+│   ├── src/ssr/                   # 路由数据加载器、首屏状态序列化
+│   ├── server/index.mjs           # SSR Node 服务（公开页渲染、404/5xx、规范化 301、/healthz）
+│   ├── scripts/ssr-smoke.mjs      # SSR 冒烟（mock 只读公开 API）
+│   ├── src/utils/markdown.ts      # marked + DOMPurify（SSR/浏览器共用，XSS 防线）
 │   └── docs/主题系统设计.md        # Token 契约、主题插件接口、新增主题指南
 ├── deploy/
 │   ├── webapi.Dockerfile          # 后端镜像（多阶段，非 root，HEALTHCHECK 打 /health）
-│   ├── nginx.Dockerfile           # 前端构建 → Nginx 镜像
-│   ├── nginx.conf                 # 站点配置（静态资源缓存 / XFF 覆盖 / SPA fallback）
+│   ├── nginx.Dockerfile           # 前端构建 → Nginx 镜像（静态资源 + SPA fallback 副本）
+│   ├── nginx.conf                 # 站点配置（SSR 反代 / 后台 noindex / 静态缓存 / API 与 SEO 端点）
+│   ├── ssr.Dockerfile             # SSR Node 镜像（Vite SSR 构建 + 生产依赖，非 root）
 │   └── README.md                  # ⭐ PG 中文分词与镜像选型的实测记录
 ├── tools/
 │   ├── deploy/deploy.sh           # 部署唯一入口（build/init/update/https/status）
@@ -104,21 +111,31 @@ dotnet run --project Blog.WebApi          # http://localhost:5131
 ```bash
 cd Blog.FrontEnd
 npm ci
-npm run dev                               # http://localhost:5173，/api 代理到 5131
+npm run dev                               # http://localhost:5173，/api 代理到 5131（公开页走 SPA 开发模式）
 ```
 
 `VITE_API_BASE` 留空 → 同源请求走 Vite 代理，**完全绕开 CORS**，相对路径的图片也能直接用。
+
+公开页 SSR（本地验证）：
+
+```bash
+npm run build:ssr                         # vue-tsc + 客户端 dist/client + 服务端 dist/server
+SSR_API_BASE=http://127.0.0.1:5131 \
+SITE_PUBLIC_BASE_URL=http://localhost:3000 \
+NODE_ENV=development npm run start:ssr  # http://localhost:3000，需本地 WebApi 已启动
+npm run test:ssr                          # mock API + 构建产物冒烟（不需要本地 WebApi）
+```
 
 ### 3.4 整栈「生产形态」
 
 ```bash
 cp .env.example .env     # 填 JWT_SIGNING_KEY（≥32 字节）与 POSTGRES_PASSWORD
 docker compose up -d --build
-docker compose ps        # 四个服务都应为 healthy
+docker compose ps        # 五个服务都应为 healthy（nginx / ssr / webapi / pgsql / redis）
 curl -i http://localhost:8080/health
 ```
 
-只有 `nginx` 发布 `8080`；`pgsql` / `redis` 刻意不映射到宿主机。
+只有 `nginx` 发布 `8080`；`ssr`、`pgsql`、`redis` 刻意不映射到宿主机。
 
 ---
 
@@ -135,8 +152,10 @@ cd Blog.Backend && dotnet ef migrations add <Name> --project Blog.Infrastructure
 BLOG_CONNECTION="Host=localhost;..." dotnet ef database update --project Blog.Infrastructure --startup-project Blog.WebApi
 
 # 前端
-npm test                 # node:test：Markdown 导入/图片改写/主题注册
-npm run build            # vue-tsc -b && vite build
+npm test                 # node:test：Markdown/SEO/主题/路由数据键等纯函数单测
+npm run build            # vue-tsc -b && vite build（客户端 / 后台 SPA）
+npm run build:ssr        # 类型检查 + 客户端 dist/client + SSR 服务端 dist/server
+npm run test:ssr         # SSR 冒烟：首页/文章/搜索 noindex/404/301/主题 Cookie/5xx
 
 # 部署
 bash tools/deploy/deploy.sh build all                    # 本地打包（仅首次部署用）
@@ -148,7 +167,7 @@ bash tools/deploy/deploy.sh status
 
 ## 5. 部署一览
 
-拓扑：`公网 → Caddy(443, 宿主机) → nginx(容器, 127.0.0.1:8080) → webapi(8080) → pgsql / redis`
+拓扑：`公网 → Caddy(443, 宿主机) → nginx(容器, 127.0.0.1:8080) → ssr(3000) 渲染公开页；/api、SEO 端点 → webapi(8080) → pgsql / redis`
 
 | 场景 | 动作 |
 |---|---|
@@ -156,7 +175,7 @@ bash tools/deploy/deploy.sh status
 | 日常上线 | `git tag -a vX.Y.Z && git push origin vX.Y.Z` → CI 自动发布镜像并 SSH 部署 |
 | 合并进 main | **只构建并留档镜像，不碰线上** |
 | 手工更新 | 服务器 `bash tools/deploy/deploy.sh update <完整sha>` |
-| 回滚 | 用上一个 sha 再 `update` 一次（**只回滚应用，不回滚表结构**） |
+| 回滚 | 用上一个 sha 再 `update` 一次（三个镜像一起回滚；**只回滚应用，不回滚表结构**） |
 | HTTPS | `bash tools/deploy/deploy.sh https <域名> [邮箱]` |
 
 首次部署、回滚细节、排错对照表：[tools/deploy/README.md](tools/deploy/README.md)
@@ -173,6 +192,8 @@ bash tools/deploy/deploy.sh status
 | 401/403 语义混淆 | 用 `HttpContext.Items` 的拒绝原因区分「凭据无效」与「权限不足」 | `Program.cs` 的 `OnForbidden` |
 | 暴力破解 / 刷接口 | 令牌桶限流（Redis 分布式 + 内存降级），429 + `Retry-After` | `RateLimitingMiddleware` |
 | 伪造 `X-Forwarded-For` 绕过限流 | nginx 用 `$remote_addr` **覆盖**该头，不追加 | `deploy/nginx.conf` |
+| SSR 携带用户 JWT / 触发计数 | SSR 不读 localStorage/Authorization、不注入 401；只调只读公开 API（文章走 `by-slug`）；nginx 清掉 Authorization；只读内部令牌走 `X-SSR-Internal-Token` | `src/api/http.ts`、`server/index.mjs`、`deploy/nginx.conf` |
+| SSR XSS / 脚本注入 | 服务端同样用 DOMPurify(jsdom) 净化；JSON-LD/首屏状态转义 `<`/`>`/`&`；meta/属性由 head 管理器转义 | `src/utils/markdownCore.ts`、`src/seo/meta.ts`、`src/ssr/state.ts` |
 | 密码泄露 | PBKDF2-SHA512 / 21 万次 / 每用户随机盐 / `FixedTimeEquals` | `Pbkdf2PasswordHasher` |
 | 目录穿越读任意文件 | 拒绝 `..` 与绝对路径 + 解析后必须仍在根目录下 | `LocalFileStorageService` |
 | 存储型 XSS（SVG） | 上传白名单**不含 `.svg`**，Content-Type 表里也没有它 | `LocalFileStorageService` |
@@ -192,11 +213,11 @@ bash tools/deploy/deploy.sh status
 | 作业 | 做什么 | 何时 |
 |---|---|---|
 | `hygiene` | 拒绝 CRLF 行尾 | 每次 push / PR |
-| `frontend` | `vue-tsc -b --force` + `npm test` + `vite build` | 每次 push / PR |
+| `frontend` | `vue-tsc -b --force` + `npm test` + `vite build` + SSR 服务端构建 + SSR 冒烟 | 每次 push / PR |
 | `backend` | 格式检查 → 编译 → 全部测试（连**真实** PostgreSQL）→ 迁移链 + 分词映射断言 → 覆盖率 | 每次 push / PR |
 | `security` | NuGet（含传递依赖）+ npm 漏洞扫描 | 每次 push / PR，**只报告不阻断** |
-| `publish` | 构建两个镜像推 GHCR，tag = commit sha | 合并进 main / 推 `v*` tag |
-| `deploy` | 同步 compose 与脚本 → SSH `deploy.sh update` → 从公网核对 sha | **只有推 `v*` tag** |
+| `publish` | 构建 webapi / nginx / ssr 三个镜像推 GHCR，tag = commit sha | 合并进 main / 推 `v*` tag |
+| `deploy` | 同步 compose 与脚本 → SSH `deploy.sh update`（含 SSR）→ 从公网核对 sha 与公开首页 SSR 200 | **只有推 `v*` tag** |
 
 几处刻意的"防假绿"：测试数为 0 判失败、覆盖率报告没产出判失败、漏洞扫描没输出结论判失败、
 部署后必须从公网看到这次的 sha。
