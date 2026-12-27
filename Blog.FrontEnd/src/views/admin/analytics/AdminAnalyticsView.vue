@@ -155,8 +155,14 @@ onMounted(() => {
     />
 
     <div class="analytics-tab-body">
-      <RouterView v-slot="{ Component }">
-        <component :is="Component" />
+      <RouterView v-slot="{ Component, route: tabRoute }">
+        <Transition name="analytics-tab" mode="out-in">
+          <component
+            :is="Component"
+            v-if="Component"
+            :key="tabRoute.name ?? tabRoute.path"
+          />
+        </Transition>
       </RouterView>
     </div>
   </section>
@@ -206,6 +212,134 @@ onMounted(() => {
 
 .analytics-tab-body {
   min-width: 0;
+}
+
+/* 页签切换：淡入 + 轻微位移（只动 opacity/transform）；外层 AdminLayout 的 page 过渡保留 */
+.analytics-tab-enter-active {
+  transition:
+    opacity 260ms ease,
+    transform 280ms var(--ease-out-expo);
+}
+.analytics-tab-leave-active {
+  transition:
+    opacity 140ms ease,
+    transform 140ms ease;
+}
+.analytics-tab-enter-from {
+  opacity: 0;
+  transform: translateY(10px);
+}
+.analytics-tab-leave-to {
+  opacity: 0;
+  transform: translateY(-6px);
+}
+
+/* 页签首屏：直接子块按顺序轻微上浮；数据刷新不重挂载组件，因此不会重复播放 */
+@keyframes analytics-rise {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+:deep(.analytics-tab > *) {
+  animation: analytics-rise 360ms var(--ease-out-expo) backwards;
+}
+:deep(.analytics-tab > *:nth-child(1)) {
+  animation-delay: 0ms;
+}
+:deep(.analytics-tab > *:nth-child(2)) {
+  animation-delay: 40ms;
+}
+:deep(.analytics-tab > *:nth-child(3)) {
+  animation-delay: 80ms;
+}
+:deep(.analytics-tab > *:nth-child(4)) {
+  animation-delay: 120ms;
+}
+:deep(.analytics-tab > *:nth-child(5)) {
+  animation-delay: 160ms;
+}
+:deep(.analytics-tab > *:nth-child(6)) {
+  animation-delay: 200ms;
+}
+:deep(.analytics-tab > *:nth-child(7)) {
+  animation-delay: 240ms;
+}
+:deep(.analytics-tab > *:nth-child(8)) {
+  animation-delay: 280ms;
+}
+:deep(.analytics-tab > *:nth-child(9)) {
+  animation-delay: 320ms;
+}
+:deep(.analytics-tab > *:nth-child(10)) {
+  animation-delay: 360ms;
+}
+
+/* KPI 网格本身不整体上浮，改为卡片逐个轻微上浮；图表双列网格同样逐个出现 */
+:deep(.analytics-tab > .kpi-grid),
+:deep(.analytics-tab > .analytics-grid) {
+  animation: none;
+}
+:deep(.analytics-tab > .kpi-grid > *) {
+  animation: analytics-rise 320ms var(--ease-out-expo) backwards;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(1)) {
+  animation-delay: 60ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(2)) {
+  animation-delay: 95ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(3)) {
+  animation-delay: 130ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(4)) {
+  animation-delay: 165ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(5)) {
+  animation-delay: 200ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(6)) {
+  animation-delay: 235ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(7)) {
+  animation-delay: 270ms;
+}
+:deep(.analytics-tab > .kpi-grid > *:nth-child(8)) {
+  animation-delay: 305ms;
+}
+:deep(.analytics-tab > .analytics-grid > *) {
+  animation: analytics-rise 360ms var(--ease-out-expo) backwards;
+}
+:deep(.analytics-tab > .analytics-grid > *:nth-child(1)) {
+  animation-delay: 100ms;
+}
+:deep(.analytics-tab > .analytics-grid > *:nth-child(2)) {
+  animation-delay: 150ms;
+}
+:deep(.analytics-tab > .analytics-grid > *:nth-child(3)) {
+  animation-delay: 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :deep(.analytics-tab > *),
+  :deep(.analytics-tab > .kpi-grid > *),
+  :deep(.analytics-tab > .analytics-grid > *) {
+    animation: none;
+  }
+  .analytics-tab-enter-active,
+  .analytics-tab-leave-active {
+    transition: none;
+  }
+  .analytics-tab-enter-from,
+  .analytics-tab-leave-to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
 @media (max-width: 880px) {

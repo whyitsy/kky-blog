@@ -57,10 +57,18 @@ const arrow = computed(() => {
     </header>
 
     <div class="kpi-value-row">
-      <span v-if="loading" class="kpi-skeleton shimmer" aria-hidden="true" />
-      <span v-else class="kpi-value" :aria-label="insufficient ? `${label}：样本不足` : `${label}：${value}`">
-        {{ value }}
-      </span>
+      <!-- 只在显示值变化时切换（key=value）；值未变化不重复动画，加载骨架到数值也柔和过渡 -->
+      <Transition name="kpi-value" mode="out-in">
+        <span v-if="loading" key="loading" class="kpi-skeleton shimmer" aria-hidden="true" />
+        <span
+          v-else
+          :key="value"
+          class="kpi-value"
+          :aria-label="insufficient ? `${label}：样本不足` : `${label}：${value}`"
+        >
+          {{ value }}
+        </span>
+      </Transition>
     </div>
 
     <div v-if="!loading" class="kpi-foot">
@@ -181,6 +189,26 @@ const arrow = computed(() => {
   background: var(--bg-raised);
 }
 
+/* 数值变化：轻微淡入/上滑，保留 tabular-nums 与可读性 */
+.kpi-value-enter-active {
+  transition:
+    opacity 220ms ease,
+    transform 220ms var(--ease-out-expo);
+}
+.kpi-value-leave-active {
+  transition:
+    opacity 120ms ease,
+    transform 120ms ease;
+}
+.kpi-value-enter-from {
+  opacity: 0;
+  transform: translateY(5px);
+}
+.kpi-value-leave-to {
+  opacity: 0;
+  transform: translateY(-3px);
+}
+
 .kpi-foot {
   display: flex;
   align-items: center;
@@ -208,5 +236,16 @@ const arrow = computed(() => {
 .kpi-previous,
 .kpi-note {
   color: var(--text-subtle);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .kpi-value-enter-active,
+  .kpi-value-leave-active {
+    transition: none;
+  }
+  .kpi-value-enter-from,
+  .kpi-value-leave-to {
+    transform: none;
+  }
 }
 </style>

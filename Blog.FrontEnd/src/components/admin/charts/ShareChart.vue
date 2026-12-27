@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartCanvas from './EChartCanvas.vue'
 import { useChartTheme } from './useChartTheme'
+import { chartMotion, useReducedMotion } from './chartMotion'
 import { formatNumber, formatPercent, topNAndOther } from '@/utils/analyticsFormat'
 
 interface ShareItem {
@@ -22,6 +23,7 @@ const props = withDefaults(
 )
 
 const palette = useChartTheme()
+const reducedMotion = useReducedMotion()
 
 const merged = computed(() => topNAndOther(props.items, props.maxSlices))
 const total = computed(() => merged.value.reduce((acc, item) => acc + item.value, 0))
@@ -29,7 +31,7 @@ const total = computed(() => merged.value.reduce((acc, item) => acc + item.value
 const option = computed<EChartsCoreOption>(() => {
   const p = palette.value
   return {
-    animation: false,
+    ...chartMotion(reducedMotion.value, 'pie'),
     color: p.series,
     tooltip: {
       trigger: 'item',
@@ -55,7 +57,9 @@ const option = computed<EChartsCoreOption>(() => {
     },
     series: [
       {
+        id: 'share',
         type: 'pie',
+        animationType: 'scale',
         radius: ['46%', '70%'],
         center: ['50%', '43%'],
         avoidLabelOverlap: true,

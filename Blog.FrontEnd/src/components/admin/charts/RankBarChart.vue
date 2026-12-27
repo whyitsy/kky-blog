@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartCanvas from './EChartCanvas.vue'
 import { useChartTheme } from './useChartTheme'
+import { chartMotion, useReducedMotion } from './chartMotion'
 import { formatCompact, formatNumber, truncateLabel } from '@/utils/analyticsFormat'
 
 interface RankBarItem {
@@ -25,6 +26,7 @@ const props = withDefaults(
 )
 
 const palette = useChartTheme()
+const reducedMotion = useReducedMotion()
 
 const option = computed<EChartsCoreOption>(() => {
   const p = palette.value
@@ -57,7 +59,7 @@ const option = computed<EChartsCoreOption>(() => {
 
   if (props.horizontal) {
     return {
-      animation: false,
+      ...chartMotion(reducedMotion.value, 'bar'),
       grid: { left: 8, right: 52, top: 8, bottom: 8, containLabel: true },
       tooltip,
       xAxis: valueAxis,
@@ -71,6 +73,7 @@ const option = computed<EChartsCoreOption>(() => {
       },
       series: [
         {
+          id: 'rank-bar',
           type: 'bar',
           data: values,
           barMaxWidth: 18,
@@ -90,7 +93,7 @@ const option = computed<EChartsCoreOption>(() => {
   }
 
   return {
-    animation: false,
+    ...chartMotion(reducedMotion.value, 'bar'),
     grid: { left: 8, right: 16, top: 20, bottom: 4, containLabel: true },
     tooltip,
     xAxis: {
@@ -103,6 +106,7 @@ const option = computed<EChartsCoreOption>(() => {
     yAxis: valueAxis,
     series: [
       {
+        id: 'rank-bar',
         type: 'bar',
         data: values,
         barMaxWidth: 26,

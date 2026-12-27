@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartCanvas from './EChartCanvas.vue'
 import { useChartTheme } from './useChartTheme'
+import { chartMotion, useReducedMotion } from './chartMotion'
 import { formatNumber, pad2 } from '@/utils/analyticsFormat'
 
 interface HeatCell {
@@ -24,12 +25,13 @@ const WEEKDAYS = ['周一', '周二', '周三', '周四', '周五', '周六', '�
 const HOURS = Array.from({ length: 24 }, (_, hour) => `${pad2(hour)}时`)
 
 const palette = useChartTheme()
+const reducedMotion = useReducedMotion()
 const maxValue = computed(() => props.cells.reduce((max, cell) => Math.max(max, cell.value), 0))
 
 const option = computed<EChartsCoreOption>(() => {
   const p = palette.value
   return {
-    animation: false,
+    ...chartMotion(reducedMotion.value, 'heatmap'),
     grid: { left: 8, right: 16, top: 12, bottom: 48, containLabel: true },
     tooltip: {
       trigger: 'item',
@@ -74,6 +76,7 @@ const option = computed<EChartsCoreOption>(() => {
     },
     series: [
       {
+        id: 'heatmap',
         type: 'heatmap',
         data: props.cells.map((cell) => [cell.hour, cell.weekday - 1, cell.value]),
         label: { show: false },

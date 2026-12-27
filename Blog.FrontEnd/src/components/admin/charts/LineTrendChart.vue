@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { EChartsCoreOption } from 'echarts/core'
 import EChartCanvas from './EChartCanvas.vue'
 import { useChartTheme } from './useChartTheme'
+import { chartMotion, useReducedMotion } from './chartMotion'
 import { formatNumber } from '@/utils/analyticsFormat'
 
 interface LineSeries {
@@ -23,6 +24,7 @@ const props = withDefaults(
 )
 
 const palette = useChartTheme()
+const reducedMotion = useReducedMotion()
 
 const colors = computed(() =>
   props.series.map((s, i) => s.color ?? palette.value.series[i % palette.value.series.length]),
@@ -32,7 +34,7 @@ const option = computed<EChartsCoreOption>(() => {
   const p = palette.value
   const color = colors.value
   return {
-    animation: false,
+    ...chartMotion(reducedMotion.value, 'line'),
     color,
     grid: { left: 8, right: 18, top: 36, bottom: 4, containLabel: true },
     tooltip: {
@@ -74,6 +76,7 @@ const option = computed<EChartsCoreOption>(() => {
       },
     },
     series: props.series.map((s, i) => ({
+      id: s.key,
       name: s.name,
       type: 'line',
       data: s.values,
