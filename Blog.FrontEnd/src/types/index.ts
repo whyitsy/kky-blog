@@ -375,3 +375,6 @@ export interface CollectionPayload {
   /** 更新时必须携带（乐观锁） */
   version?: number
 }
+
+/** 后台数据看板（`/api/admin/analytics/*`）类型，单独成文件避免主类型文件继续膨胀 */
+export * from './analytics'

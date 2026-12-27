@@ -240,6 +240,63 @@ export function createRoutes(): RouteRecordRaw[] {
           component: () => import('@/views/AdminSecurityView.vue'),
           meta: { title: '账号安全' },
         },
+        // 数据看板：7 个页签用子路由（可收藏、可后退）；每个页签懒加载，
+        // ECharts 只由页签内的图表组件动态 import，不进公开站主包。
+        // `/admin` 默认页仍是文章管理（上面 path:'' 未改动）。
+        {
+          path: 'analytics',
+          component: () => import('@/views/admin/analytics/AdminAnalyticsView.vue'),
+          meta: { title: '数据看板' },
+          redirect: { name: 'admin-analytics-overview' },
+          children: [
+            {
+              path: '',
+              redirect: { name: 'admin-analytics-overview' },
+            },
+            {
+              path: 'overview',
+              name: 'admin-analytics-overview',
+              component: () => import('@/views/admin/analytics/OverviewTab.vue'),
+              meta: { title: '数据看板 · 总览' },
+            },
+            {
+              path: 'content',
+              name: 'admin-analytics-content',
+              component: () => import('@/views/admin/analytics/ContentTab.vue'),
+              meta: { title: '数据看板 · 内容' },
+            },
+            {
+              path: 'traffic',
+              name: 'admin-analytics-traffic',
+              component: () => import('@/views/admin/analytics/TrafficTab.vue'),
+              meta: { title: '数据看板 · 流量' },
+            },
+            {
+              path: 'audience',
+              name: 'admin-analytics-audience',
+              component: () => import('@/views/admin/analytics/AudienceTab.vue'),
+              meta: { title: '数据看板 · 读者' },
+            },
+            {
+              path: 'search',
+              name: 'admin-analytics-search',
+              component: () => import('@/views/admin/analytics/SearchTab.vue'),
+              meta: { title: '数据看板 · 搜索' },
+            },
+            {
+              path: 'seo',
+              name: 'admin-analytics-seo',
+              component: () => import('@/views/admin/analytics/SeoTab.vue'),
+              meta: { title: '数据看板 · SEO' },
+            },
+            {
+              path: 'ops',
+              name: 'admin-analytics-ops',
+              component: () => import('@/views/admin/analytics/OpsTab.vue'),
+              meta: { title: '数据看板 · 运维与安全' },
+            },
+          ],
+        },
       ],
     },
   ]

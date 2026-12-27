@@ -1,5 +1,6 @@
 using Blog.Application.Common;
 using Blog.Application.Services.Analytics;
+using Blog.Application.Services.Dashboard;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -15,10 +16,12 @@ namespace Blog.WebApi.Controllers
     public class AdminAnalyticsController : ControllerBase
     {
         private readonly IAnalyticsAdminService _analytics;
+        private readonly IDashboardService _dashboard;
 
-        public AdminAnalyticsController(IAnalyticsAdminService analytics)
+        public AdminAnalyticsController(IAnalyticsAdminService analytics, IDashboardService dashboard)
         {
             _analytics = analytics;
+            _dashboard = dashboard;
         }
 
         /// <summary>总览：PV/UV/会话/有效阅读/打开等 KPI、日/周趋势、Top 文章、来源结构</summary>
@@ -78,6 +81,49 @@ namespace Blog.WebApi.Controllers
         {
             return ApiResponse<AnalyticsVisitsDto>.Ok(
                 await _analytics.GetVisitsAsync(from, to, path, source, page, pageSize, cancellationToken));
+        }
+
+        /// <summary>
+        /// 内容：现有数据对象聚合（存量 KPI、近 24 个月发布节奏、分类/标签/专栏/作者分布、
+        /// Top 文章、零浏览/陈旧/草稿/未使用标签）。<c>staleMonths</c> 默认 12，范围 1–120。
+        /// 「历史累计浏览」为 Posts.ViewCount 旧口径，与新埋点口径分开。
+        /// </summary>
+        [HttpGet("content")]
+        public async Task<ApiResponse<DashboardContentDto>> GetContent(
+            [FromQuery] string? from = null,
+            [FromQuery] string? to = null,
+            [FromQuery] string? staleMonths = null,
+            CancellationToken cancellationToken = default)
+        {
+            return ApiResponse<DashboardContentDto>.Ok(
+                await _dashboard.GetContentAsync(from, to, staleMonths, cancellationToken));
+        }
+
+        /// <summary>
+        /// 站内 SEO 状态：已发布文章缺 SeoTitle/MetaDescription/OgImage/slug 的计数与列表、
+        /// 分类/标签/专栏 slug 检查、站点 SEO 配置是否齐全、sitemap 统计与 robots/rss 链接。
+        /// 不接入 Search Console/Bing/百度自动数据（裁定 B14）。
+        /// </summary>
+        [HttpGet("seo")]
+        public async Task<ApiResponse<DashboardSeoDto>> GetSeo(CancellationToken cancellationToken = default)
+        {
+            return ApiResponse<DashboardSeoDto>.Ok(
+                await _dashboard.GetSeoAsync(cancellationToken));
+        }
+
+        /// <summary>
+        /// 运维与安全页签的现有数据：采集管道健康（事件总量/最早最晚时间/区间事件数/机器人占比）、
+        /// 账号/作者/第三方绑定概览，以及 Phase 3 待接入项（当前一律 false）。
+        /// 不新增 RequestMetrics/SecurityEvents/SeoRouteEvents/AuditLogs 表，不伪造 4xx/登录失败数据。
+        /// </summary>
+        [HttpGet("ops")]
+        public async Task<ApiResponse<DashboardOpsDto>> GetOps(
+            [FromQuery] string? from = null,
+            [FromQuery] string? to = null,
+            CancellationToken cancellationToken = default)
+        {
+            return ApiResponse<DashboardOpsDto>.Ok(
+                await _dashboard.GetOpsAsync(from, to, cancellationToken));
         }
     }
 }

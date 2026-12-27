@@ -112,6 +112,18 @@ namespace Blog.Application.Interfaces
         public static string AnalyticsSearch(DateOnly from, DateOnly to, string timezone) =>
             $"{AnalyticsPrefix}search:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
 
+        /// <summary>内容页签（现有数据对象）：键含区间、时区、陈旧阈值月数与结构版本</summary>
+        public static string AnalyticsContent(DateOnly from, DateOnly to, string timezone, int staleMonths) =>
+            $"{AnalyticsPrefix}content:v{Version}:{Date(from)}:{Date(to)}:{timezone}:s{staleMonths}";
+
+        /// <summary>站内 SEO 状态：键含规范域名（切换域名后不会读到旧链接/旧 sitemap 统计）</summary>
+        public static string AnalyticsSeo(string baseUrl) =>
+            $"{AnalyticsPrefix}seo:v{Version}:{Hash(baseUrl)}";
+
+        /// <summary>运维与安全页签的现有数据汇总（不含任何 Phase 3 新表）</summary>
+        public static string AnalyticsOps(DateOnly from, DateOnly to, string timezone) =>
+            $"{AnalyticsPrefix}ops:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
+
         // ---------------------------------------------------------------- helpers
 
         /// <summary>缺省维度用 - 占位，保持 key 段数固定</summary>

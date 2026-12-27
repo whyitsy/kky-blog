@@ -5,6 +5,7 @@ import { useSiteStore } from '@/stores/site'
 import { useAuthStore } from '@/stores/auth'
 import { logout as logoutApi } from '@/api/auth'
 import { DEFAULT_SITE_NAME } from '@/utils/site'
+import { ADMIN_NAV_ITEMS, isAdminNavActive, resolveAdminTitle } from '@/utils/adminNavigation'
 import { SiteLogo, ThemeSwitcher } from '@/ui'
 
 const route = useRoute()
@@ -23,35 +24,15 @@ async function onLogout() {
   await router.replace({ name: 'login' })
 }
 
-interface AdminNavItem {
-  to: string
-  label: string
-  icon: string
-  /** 二级页面（如 /admin/posts/new）需要前缀匹配才能保持高亮 */
-  prefix?: boolean
-}
-
-const navItems: AdminNavItem[] = [
-  { to: '/admin', label: '文章管理', icon: 'M4 5h16M4 12h16M4 19h10', prefix: true },
-  { to: '/admin/categories', label: '分类管理', icon: 'M4 6h6v6H4zM14 6h6v6h-6zM4 16h6v4H4zM14 16h6v4h-6z' },
-  { to: '/admin/authors', label: '作者管理', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
-  { to: '/admin/collections', label: '专栏管理', icon: 'M4 19.5A2.5 2.5 0 0 1 6.5 17H20M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2Z' },
-  { to: '/admin/tags', label: '标签管理', icon: 'M20.6 13.4 12 22l-9-9V4h9l8.6 8.6a1 1 0 0 1 0 1.4ZM7.5 7.5h.01' },
-  { to: '/admin/users', label: '账号管理', icon: 'M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm14 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
-  { to: '/admin/security', label: '账号安全', icon: 'M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10Zm-3-10 2 2 4-4' },
-  { to: '/admin/site', label: '网站配置', icon: 'M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM19.4 15a1.7 1.7 0 0 0 .3 1.9l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2v.2a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.6 1.7 1.7 0 0 0-1.9.4l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0-1.2-2.9H3a2 2 0 1 1 0-4h.1A1.7 1.7 0 0 0 4.7 9a1.7 1.7 0 0 0-.4-1.9l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.9.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.9-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.9V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z' },
-]
-
-const isActive = (item: AdminNavItem) =>
-  item.prefix ? route.path === item.to || route.path.startsWith(`${item.to}/`) : route.path === item.to
+const navItems = ADMIN_NAV_ITEMS
 
 // 用「最长匹配」决定高亮与标题：/admin 是前缀项，否则访问 /admin/profile 会被 /admin 抢先命中
 const currentItem = computed(() => {
-  const matched = navItems.filter((item) => isActive(item))
+  const matched = navItems.filter((item) => isAdminNavActive(item, route.path))
   return matched.sort((a, b) => b.to.length - a.to.length)[0] ?? null
 })
 
-const currentTitle = computed(() => currentItem.value?.label ?? '管理后台')
+const currentTitle = computed(() => resolveAdminTitle(route.path))
 </script>
 
 <template>

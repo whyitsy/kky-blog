@@ -113,6 +113,7 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
   // 服务端只读 GET 在连接层面偶发失败（keep-alive socket 被上游关闭等）时重试一次；
   // 公开只读接口是幂等的，不会触发计数/写入。超时（AbortSignal.timeout）不重试。
+  // 浏览器端的 AbortController 取消（后台看板切换范围/页签）直接抛给调用方，按取消处理。
   const isServerRead =
     !isBrowser && (init?.method === undefined || init.method.toUpperCase() === 'GET')
   const maxAttempts = isServerRead ? 2 : 1
@@ -130,8 +131,10 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
       })
       break
     } catch (error) {
+      // 主动取消（AbortController）不是网络异常，交给调用方按取消处理
+      if (isAbortError(error)) throw error
       const name = error instanceof Error ? error.name : ''
-      const timedOut = name === 'TimeoutError' || name === 'AbortError'
+      const timedOut = name === 'TimeoutError'
       if (attempt >= maxAttempts || timedOut) {
         throw new ApiError(-1, '网络异常，请检查后端服务是否启动')
       }
@@ -183,6 +186,29 @@ export function get<T>(path: string, params?: Record<string, string | number | b
         .join('&')
     : ''
   return request<T>(`${path}${qs}`)
+}
+
+/** 可取消的 GET（后台看板切范围/切换页签时中止旧请求，避免竞态与无用响应） */
+export function getWithSignal<T>(
+  path: string,
+  params: Record<string, string | number | boolean | undefined> | undefined,
+  signal?: AbortSignal,
+): Promise<T> {
+  const qs = params
+    ? '?' +
+      Object.entries(params)
+        .filter(([, v]) => v !== undefined && v !== '')
+        .map(([k, v]) => `${encodeURIComponent(k)}=${encodeURIComponent(String(v))}`)
+        .join('&')
+    : ''
+  return request<T>(`${path}${qs}`, { signal })
+}
+
+function isAbortError(e: unknown): boolean {
+  return (
+    (typeof DOMException !== 'undefined' && e instanceof DOMException && e.name === 'AbortError') ||
+    (typeof e === 'object' && e !== null && (e as { name?: string }).name === 'AbortError')
+  )
 }
 
 export function post<T>(path: string, body?: unknown): Promise<T> {
