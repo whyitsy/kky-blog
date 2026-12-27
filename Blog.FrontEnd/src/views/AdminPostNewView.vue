@@ -39,6 +39,7 @@ function onCancel() {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-  max-width: 880px;
+  width: 100%;
+  min-width: 0;
 }
 </style>

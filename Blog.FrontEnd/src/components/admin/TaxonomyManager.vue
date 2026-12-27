@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, ref } from 'vue'
+import { onMounted, ref, useId } from 'vue'
 import type { CategoryDto, TagDto } from '@/types'
 import { normalizeSlug, slugInputError } from '@/utils/seo'
 
@@ -24,6 +24,8 @@ const loading = ref(false)
 const busy = ref(false)
 const errorMsg = ref('')
 const okMsg = ref('')
+/** 新增表单标题的 id：同一页面若渲染多个管理器也不会重复 */
+const addTitleId = useId()
 
 const newName = ref('')
 const newSlug = ref('')
@@ -149,31 +151,43 @@ async function onDelete(item: TaxonomyItem) {
 
 <template>
   <section class="taxonomy">
-    <p v-if="errorMsg" class="banner banner-error">{{ errorMsg }}</p>
-    <p v-if="okMsg" class="banner banner-success">{{ okMsg }}</p>
+    <p v-if="errorMsg" class="banner banner-error" role="alert">{{ errorMsg }}</p>
+    <p v-if="okMsg" class="banner banner-success" role="status">{{ okMsg }}</p>
 
-    <form class="add-bar panel" @submit.prevent="onCreate">
-      <input
-        v-model="newName"
-        class="input"
-        maxlength="100"
-        :placeholder="`新增${label(true)}，例如「${kind === 'category' ? '后端' : 'Vue'}」`"
-      />
-      <input
-        v-model="newSlug"
-        class="input slug-input"
-        maxlength="200"
-        autocomplete="off"
-        spellcheck="false"
-        placeholder="slug（可选，留空自动生成）"
-      />
-      <button type="submit" class="btn btn-primary" :disabled="busy || !newName.trim()">新增</button>
+    <!-- 新增表单：标题 + 名称/slug 成组，桌面同一行、窄屏堆叠；按钮靠底部与输入框对齐 -->
+    <form class="add-card panel" :aria-labelledby="addTitleId" @submit.prevent="onCreate">
+      <h2 :id="addTitleId" class="panel-title add-title">新增{{ label(false) }}</h2>
+      <div class="add-grid">
+        <label class="field add-field">
+          <span class="field-label">名称 <em class="required">*</em></span>
+          <input
+            v-model="newName"
+            class="input"
+            maxlength="100"
+            :placeholder="`例如「${kind === 'category' ? '后端' : 'Vue'}」`"
+          />
+        </label>
+        <label class="field add-field">
+          <span class="field-label">Slug <span class="add-optional">可选</span></span>
+          <input
+            v-model="newSlug"
+            class="input slug-input"
+            maxlength="200"
+            autocomplete="off"
+            spellcheck="false"
+            placeholder="如 backend；留空自动生成"
+          />
+        </label>
+        <button type="submit" class="btn btn-primary add-submit" :disabled="busy || !newName.trim()">
+          新增{{ label(false) }}
+        </button>
+      </div>
+      <p class="hint add-note">
+        Slug 留空：新建由后端自动生成（DeepSeek，失败回退 {{
+          kind === 'category' ? 'category-{短id}' : 'tag-{短id}'
+        }}）；编辑留空保留当前地址。修改 slug 会改变公开链接，旧地址不做 301。
+      </p>
     </form>
-    <p class="hint">
-      Slug 留空：新建由后端自动生成（DeepSeek，失败回退 {{
-        kind === 'category' ? 'category-{短id}' : 'tag-{短id}'
-      }}）；编辑留空保留当前地址。修改 slug 会改变公开链接，旧地址不做 301。
-    </p>
 
     <div v-if="loading" class="empty">加载中...</div>
 
@@ -192,6 +206,7 @@ async function onDelete(item: TaxonomyItem) {
             v-model="editingName"
             class="input"
             maxlength="100"
+            aria-label="编辑名称"
             @keyup.enter="saveEdit(item)"
             @keyup.esc="cancelEdit"
           />
@@ -202,6 +217,7 @@ async function onDelete(item: TaxonomyItem) {
             autocomplete="off"
             spellcheck="false"
             placeholder="留空保留当前 slug"
+            aria-label="编辑 Slug"
             @keyup.enter="saveEdit(item)"
             @keyup.esc="cancelEdit"
           />
@@ -235,29 +251,52 @@ async function onDelete(item: TaxonomyItem) {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
-}
-
-.add-bar {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  max-width: 820px;
-  flex-wrap: wrap;
-}
-
-/* 按钮不要被 flex 压缩变窄 */
-.add-bar .btn {
-  flex: 0 0 auto;
-}
-
-.add-bar .slug-input {
-  flex: 1 1 220px;
   min-width: 0;
+}
+
+/* 新增表单卡片：宽度随容器自适应（不再限制 820px） */
+.add-card {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  width: 100%;
+  padding: var(--space-5);
+}
+
+.add-title {
+  font: var(--text-h3);
+  color: var(--text-strong);
+}
+
+.add-grid {
+  display: grid;
+  /* 名称 / Slug / 按钮：桌面同一行，label 在上、输入在下、按钮底部对齐 */
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+}
+.add-field {
+  min-width: 0;
+}
+.add-optional {
+  margin-left: var(--space-1);
+  font-weight: 500;
+  letter-spacing: 0;
+  text-transform: none;
+  color: var(--text-subtle);
+}
+.add-submit {
+  align-self: end;
+  white-space: nowrap;
+}
+.add-note {
+  max-width: 92ch;
+  line-height: 1.6;
 }
 
 .list {
   overflow: hidden;
-  max-width: 960px;
+  min-width: 0;
 }
 
 .table-row {
@@ -278,6 +317,16 @@ async function onDelete(item: TaxonomyItem) {
   font-size: 13px;
   color: var(--text-muted);
   overflow-wrap: anywhere;
+}
+
+/* 窄屏：名称 / Slug / 按钮堆叠，按钮占满一行 */
+@media (max-width: 720px) {
+  .add-grid {
+    grid-template-columns: 1fr;
+  }
+  .add-submit {
+    width: 100%;
+  }
 }
 
 @media (max-width: 640px) {

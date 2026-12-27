@@ -777,6 +777,12 @@ onMounted(load)
   margin-top: 0;
 }
 
+/* 配置卡片/表单随内容容器铺满；说明文字在超宽屏下限制可读行宽 */
+.admin-site .hint {
+  max-width: 88ch;
+  line-height: 1.6;
+}
+
 .field.narrow {
   max-width: 240px;
 }

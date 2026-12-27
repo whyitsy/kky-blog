@@ -277,6 +277,12 @@ async function onDelete(a: AuthorDto) {
   gap: var(--space-4);
 }
 
+/* 页面底部说明保留可读行宽；表格主体仍铺满 */
+.admin-authors > .hint {
+  max-width: 88ch;
+  line-height: 1.6;
+}
+
 .toolbar {
   margin-bottom: 0;
 }
