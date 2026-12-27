@@ -3,6 +3,7 @@ using System.Xml.Linq;
 using Blog.Application.Common;
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Analytics;
+using Blog.Application.Services.Dashboard;
 using Blog.Domain.Entities;
 using Blog.Infrastructure.Persistence;
 using Blog.Tests.Infrastructure;
@@ -352,7 +353,17 @@ public sealed class DashboardAdminTests
                 p.PublishedAt != null && (p.MetaDescription == null || p.MetaDescription.Trim() == "")),
             MissingOg = await db.Posts.CountAsync(p =>
                 p.PublishedAt != null && (p.OgImage == null || p.OgImage.Trim() == "")),
+            PublishedSlugs = await db.Posts.Where(p => p.PublishedAt != null)
+                .Select(p => p.Slug).ToListAsync(),
+            CategorySlugs = await db.Categories.Select(c => c.Slug).ToListAsync(),
+            TagSlugs = await db.Tags.Select(t => t.Slug).ToListAsync(),
         });
+        var beforeFallbackPosts = before.PublishedSlugs
+            .Count(s => SlugRules.IsFallback(s, SlugRules.PostFallbackPrefix));
+        var beforeFallbackCategories = before.CategorySlugs
+            .Count(s => SlugRules.IsFallback(s, SlugRules.CategoryFallbackPrefix));
+        var beforeFallbackTags = before.TagSlugs
+            .Count(s => SlugRules.IsFallback(s, SlugRules.TagFallbackPrefix));
 
         // 站点级 SEO 配置：全部填写
         await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDescription", $"看板SEO站点描述-{suffix}");
@@ -370,6 +381,35 @@ public sealed class DashboardAdminTests
             _api, admin, publish: false, slug: $"dash-seo-draft-{suffix}");
         var category = await SeoTestSupport.CreateCategoryAsync(_api, admin, slug: $"dash-seo-cat-{suffix}");
         var tag = await SeoTestSupport.CreateTagAsync(_api, admin, slug: $"dash-seo-tag-{suffix}");
+
+        // 占位 slug 口径：
+        // 1) 创建时不传 slug → 确定性 fallback（post-{Id前12位hex}）；写满 SEO 字段避免影响其他缺失计数
+        var fallbackPost = await SeoTestSupport.CreatePostAsync(
+            _api, admin, publish: true, slug: null,
+            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+        // 2) 带数字唯一化后缀（-2）的占位 slug 仍算占位
+        var fallbackSuffixSlug = $"post-{Guid.NewGuid():N}"[..17] + "-2";
+        var fallbackSuffixPost = await SeoTestSupport.CreatePostAsync(
+            _api, admin, publish: true, slug: fallbackSuffixSlug,
+            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+        // 3) 同前缀但 12 位 hex 之后不是数字后缀 → 人工 slug，不算占位
+        var fakeFallbackSlug = $"post-{Guid.NewGuid():N}"[..17] + "x";
+        var fakeFallbackPost = await SeoTestSupport.CreatePostAsync(
+            _api, admin, publish: true, slug: fakeFallbackSlug,
+            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+        // 4) 草稿即使仍是占位 slug 也不计入 SEO 审计
+        var fallbackDraft = await SeoTestSupport.CreatePostAsync(
+            _api, admin, publish: false, slug: null,
+            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+        // 5) 分类/标签不传 slug → 生成 category-/tag- 占位 slug；人工 category-/tag- 前缀不算占位
+        var fallbackCategory = await SeoTestSupport.CreateCategoryAsync(
+            _api, admin, name: $"0000占位分类-{suffix}");
+        var manualCategory = await SeoTestSupport.CreateCategoryAsync(
+            _api, admin, name: $"手动分类-{suffix}", slug: $"category-guide-{suffix}");
+        var fallbackTag = await SeoTestSupport.CreateTagAsync(
+            _api, admin, name: $"0000占位标签-{suffix}");
+        var manualTag = await SeoTestSupport.CreateTagAsync(
+            _api, admin, name: $"手动标签-{suffix}", slug: $"tag-guide-{suffix}");
 
         var after = await AnalyticsTestSupport.WithDbAsync(_fixture, async db => new
         {
@@ -397,7 +437,10 @@ public sealed class DashboardAdminTests
         Assert.Equal(before.MissingSeoTitle + 1, data.Posts.MissingSeoTitleCount);
         Assert.Equal(before.MissingMeta + 1, data.Posts.MissingMetaDescriptionCount);
         Assert.Equal(before.MissingOg + 1, data.Posts.MissingOgImageCount);
-        Assert.Equal(0, data.Posts.MissingSlugCount);
+        Assert.Equal(beforeFallbackPosts + 2, data.Posts.FallbackSlugCount);
+        Assert.Equal(
+            Math.Min(beforeFallbackPosts + 2, data.ListLimit),
+            data.Posts.FallbackSlug.Count);
         Assert.Equal(50, data.ListLimit);
 
         Assert.Contains(data.Posts.MissingSeoTitle, p => p.Id == missing.Id);
@@ -406,18 +449,36 @@ public sealed class DashboardAdminTests
         Assert.DoesNotContain(data.Posts.MissingSeoTitle, p => p.Id == filled.Id);
         Assert.DoesNotContain(data.Posts.MissingMetaDescription, p => p.Id == filled.Id);
         Assert.DoesNotContain(data.Posts.MissingOgImage, p => p.Id == filled.Id);
-        Assert.Empty(data.Posts.MissingSlug);
+        // 新发布的占位 slug 文章在列表里；草稿、同前缀人工 slug、已填 slug 文章都不在
+        Assert.Contains(data.Posts.FallbackSlug, p => p.Id == fallbackPost.Id);
+        Assert.Contains(data.Posts.FallbackSlug, p => p.Id == fallbackSuffixPost.Id);
+        Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == fakeFallbackPost.Id);
+        Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == fallbackDraft.Id);
+        Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == missing.Id);
+        Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == filled.Id);
 
-        // ---- 分类/标签/专栏 slug 缺失应为 0（数据库 NOT NULL + fallback）
+        // ---- 分类/标签占位 slug；专栏仍为缺 slug 口径（数据库 NOT NULL，正常为 0）
         Assert.Equal(after.Categories, data.Taxonomies.CategoryCount);
         Assert.Equal(after.Tags, data.Taxonomies.TagCount);
         Assert.Equal(after.Collections, data.Taxonomies.CollectionCount);
-        Assert.Equal(0, data.Taxonomies.CategoriesMissingSlug);
-        Assert.Equal(0, data.Taxonomies.TagsMissingSlug);
+        Assert.Equal(beforeFallbackCategories + 1, data.Taxonomies.CategoriesFallbackSlug);
+        Assert.Equal(beforeFallbackTags + 1, data.Taxonomies.TagsFallbackSlug);
         Assert.Equal(0, data.Taxonomies.CollectionsMissingSlug);
-        Assert.Empty(data.Taxonomies.CategoriesMissingSlugList);
-        Assert.Empty(data.Taxonomies.TagsMissingSlugList);
+        Assert.Equal(
+            Math.Min(beforeFallbackCategories + 1, data.ListLimit),
+            data.Taxonomies.CategoriesFallbackSlugList.Count);
+        Assert.Equal(
+            Math.Min(beforeFallbackTags + 1, data.ListLimit),
+            data.Taxonomies.TagsFallbackSlugList.Count);
+        Assert.Contains(data.Taxonomies.CategoriesFallbackSlugList, c => c.Id == fallbackCategory.Id);
+        Assert.DoesNotContain(data.Taxonomies.CategoriesFallbackSlugList, c => c.Id == manualCategory.Id);
+        Assert.DoesNotContain(data.Taxonomies.CategoriesFallbackSlugList, c => c.Id == category.Id);
+        Assert.Contains(data.Taxonomies.TagsFallbackSlugList, t => t.Id == fallbackTag.Id);
+        Assert.DoesNotContain(data.Taxonomies.TagsFallbackSlugList, t => t.Id == manualTag.Id);
+        Assert.DoesNotContain(data.Taxonomies.TagsFallbackSlugList, t => t.Id == tag.Id);
         Assert.Empty(data.Taxonomies.CollectionsMissingSlugList);
+        Assert.True(SlugRules.IsFallback(fallbackCategory.Slug, SlugRules.CategoryFallbackPrefix));
+        Assert.True(SlugRules.IsFallback(fallbackTag.Slug, SlugRules.TagFallbackPrefix));
         Assert.NotEqual(Guid.Empty, category.Id);
         Assert.False(string.IsNullOrWhiteSpace(category.Slug));
         Assert.NotEqual(Guid.Empty, tag.Id);
@@ -455,6 +516,70 @@ public sealed class DashboardAdminTests
         var json = System.Text.Json.JsonSerializer.Serialize(data);
         Assert.False(json.Contains("searchConsole", StringComparison.OrdinalIgnoreCase));
         Assert.False(json.Contains("gsc", StringComparison.OrdinalIgnoreCase));
+    }
+
+    [Fact]
+    public async Task Seo_占位slug计数全量_列表最多ListLimit条_排除软删与草稿()
+    {
+        var admin = await AdminAsync();
+        var suffix = Guid.NewGuid().ToString("N")[..8];
+        var seededIds = new List<Guid>();
+
+        var before = await AnalyticsTestSupport.WithDbAsync(_fixture, async db => new
+        {
+            Fallback = (await db.Posts.Where(p => p.PublishedAt != null)
+                    .Select(p => p.Slug).ToListAsync())
+                .Count(s => SlugRules.IsFallback(s, SlugRules.PostFallbackPrefix)),
+        });
+
+        try
+        {
+            using (var scope = _fixture.Factory.Services.CreateScope())
+            {
+                var db = scope.ServiceProvider.GetRequiredService<BlogDbContext>();
+                for (var i = 0; i < DashboardService.ListLimit + 1; i++)
+                {
+                    var post = new Post($"看板占位边界-{suffix}-{i}", "正文", "摘要", null, null, string.Empty,
+                        publishNow: true);
+                    post.UpdateSlug(SlugRules.Fallback(SlugRules.PostFallbackPrefix, post.Id));
+                    db.Posts.Add(post);
+                    seededIds.Add(post.Id);
+                }
+
+                // 软删的占位 slug 文章不计入（全局查询过滤器排除）
+                var deleted = new Post($"看板占位软删-{suffix}", "正文", "摘要", null, null, string.Empty,
+                    publishNow: true);
+                deleted.UpdateSlug(SlugRules.Fallback(SlugRules.PostFallbackPrefix, deleted.Id));
+                db.Posts.Add(deleted);
+                await db.SaveChangesAsync();
+                seededIds.Add(deleted.Id);
+                await db.Posts.Where(p => p.Id == deleted.Id)
+                    .ExecuteUpdateAsync(s => s.SetProperty(p => p.IsDeleted, true));
+            }
+
+            await ClearAnalyticsCacheAsync();
+            var data = await GetOkAsync<DashboardSeoResponse>("/api/admin/analytics/seo");
+
+            Assert.Equal(50, data.ListLimit);
+            Assert.Equal(before.Fallback + DashboardService.ListLimit + 1, data.Posts.FallbackSlugCount);
+            Assert.Equal(data.ListLimit, data.Posts.FallbackSlug.Count);
+            Assert.All(data.Posts.FallbackSlug, p =>
+            {
+                Assert.True(SlugRules.IsFallback(p.Slug, SlugRules.PostFallbackPrefix));
+                Assert.Contains(p.Id, seededIds);
+            });
+            Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == seededIds[^1]);
+        }
+        finally
+        {
+            // 清理种子，避免影响其他测试的列表/计数
+            using var scope = _fixture.Factory.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<BlogDbContext>();
+            await db.Posts.IgnoreQueryFilters()
+                .Where(p => seededIds.Contains(p.Id))
+                .ExecuteDeleteAsync();
+            await ClearAnalyticsCacheAsync();
+        }
     }
 
     // ------------------------------------------------------------------ 运维与安全
@@ -630,8 +755,8 @@ public sealed record SeoSlugIssueResponse(Guid Id, string Name, string Slug);
 
 public sealed record SeoPostAuditResponse(
     int PublishedCount,
-    int MissingSlugCount,
-    List<SeoIssuePostResponse> MissingSlug,
+    int FallbackSlugCount,
+    List<SeoIssuePostResponse> FallbackSlug,
     int MissingSeoTitleCount,
     List<SeoIssuePostResponse> MissingSeoTitle,
     int MissingMetaDescriptionCount,
@@ -641,11 +766,11 @@ public sealed record SeoPostAuditResponse(
 
 public sealed record SeoSlugAuditResponse(
     int CategoryCount,
-    int CategoriesMissingSlug,
-    List<SeoSlugIssueResponse> CategoriesMissingSlugList,
+    int CategoriesFallbackSlug,
+    List<SeoSlugIssueResponse> CategoriesFallbackSlugList,
     int TagCount,
-    int TagsMissingSlug,
-    List<SeoSlugIssueResponse> TagsMissingSlugList,
+    int TagsFallbackSlug,
+    List<SeoSlugIssueResponse> TagsFallbackSlugList,
     int CollectionCount,
     int CollectionsMissingSlug,
     List<SeoSlugIssueResponse> CollectionsMissingSlugList);

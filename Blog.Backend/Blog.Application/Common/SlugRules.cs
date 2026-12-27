@@ -76,6 +76,16 @@ namespace Blog.Application.Common
         public static string Fallback(string prefix, Guid id) => $"{prefix}-{id:N}"[..(prefix.Length + 1 + 12)];
 
         /// <summary>
+        /// fallback 形态的精确正则（与 <see cref="IsFallback"/> 等价，供数据库端筛选使用）：
+        /// 归一化后为 <c>^{prefix}-[0-9a-f]{12}(-[0-9]+)?$</c>。
+        ///
+        /// <para>EF 查询中由 Npgsql 翻译为 PostgreSQL 的 <c>~</c> 正则匹配，避免用
+        /// <c>LIKE 'post-%'</c> 误伤人工设置的 slug（如 <c>post-guide</c>）。</para>
+        /// </summary>
+        public static string FallbackRegexPattern(string prefix) =>
+            $"^{Regex.Escape(prefix)}-[0-9a-f]{{12}}(-[0-9]+)?$";
+
+        /// <summary>
         /// 判断 slug 是否仍是 fallback 形态（如 <c>post-0123456789ab</c>，也兼容自动去重产生的
         /// <c>-2</c> 等后缀）。回填接口只替换这种占位 slug，不动人工设置过的 slug。
         /// </summary>

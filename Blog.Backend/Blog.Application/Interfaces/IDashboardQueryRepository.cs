@@ -62,22 +62,37 @@ namespace Blog.Application.Interfaces
         IReadOnlyList<ContentStaleRow> StalePosts,
         IReadOnlyList<ContentDraftRow> Drafts);
 
-    public sealed record SeoPostAuditRow(
-        Guid Id,
-        string Title,
-        string Slug,
-        string? SeoTitle,
-        string? MetaDescription,
-        string? OgImage,
-        DateTimeOffset? PublishedAt);
+    public sealed record SeoPostAuditRow(Guid Id, string Title, string Slug, DateTimeOffset? PublishedAt);
 
     public sealed record SeoEntityRow(Guid Id, string Name, string Slug);
 
+    /// <summary>已发布文章的 SEO 审计结果（数据库端聚合计数 + 截断列表，不把全量文章加载进内存）</summary>
+    public sealed record SeoPostAuditData(
+        int PublishedCount,
+        int FallbackSlugCount,
+        IReadOnlyList<SeoPostAuditRow> FallbackSlug,
+        int MissingSeoTitleCount,
+        IReadOnlyList<SeoPostAuditRow> MissingSeoTitle,
+        int MissingMetaDescriptionCount,
+        IReadOnlyList<SeoPostAuditRow> MissingMetaDescription,
+        int MissingOgImageCount,
+        IReadOnlyList<SeoPostAuditRow> MissingOgImage);
+
+    /// <summary>分类/标签占位 slug 与专栏 slug 缺失检查结果</summary>
+    public sealed record SeoSlugAuditData(
+        int CategoryCount,
+        int CategoriesFallbackSlug,
+        IReadOnlyList<SeoEntityRow> CategoriesFallbackSlugList,
+        int TagCount,
+        int TagsFallbackSlug,
+        IReadOnlyList<SeoEntityRow> TagsFallbackSlugList,
+        int CollectionCount,
+        int CollectionsMissingSlug,
+        IReadOnlyList<SeoEntityRow> CollectionsMissingSlugList);
+
     public sealed record DashboardSeoData(
-        IReadOnlyList<SeoPostAuditRow> PublishedPosts,
-        IReadOnlyList<SeoEntityRow> Categories,
-        IReadOnlyList<SeoEntityRow> Tags,
-        IReadOnlyList<SeoEntityRow> Collections);
+        SeoPostAuditData Posts,
+        SeoSlugAuditData Taxonomies);
 
     public sealed record DashboardOpsData(
         long TotalEventCount,

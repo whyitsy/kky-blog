@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using Blog.Application.Common;
 using Blog.Application.Common.Exceptions;
 
@@ -104,6 +105,28 @@ public sealed class SlugRulesTests
     [InlineData("my-post", "post", false)]
     public void IsFallback_只识别占位形态(string slug, string prefix, bool expected)
     {
+        Assert.Equal(expected, SlugRules.IsFallback(slug, prefix));
+    }
+
+    [Theory]
+    [InlineData("post-0123456789ab", "post", true)]
+    [InlineData("post-0123456789ab-2", "post", true)]
+    [InlineData("  POST-0123456789AB  ", "post", true)] // 归一化（Trim + 小写）后判定
+    [InlineData("post-0123456789a", "post", false)]
+    [InlineData("post-0123456789abc", "post", false)]
+    [InlineData("post-0123456789ab-2x", "post", false)]
+    [InlineData("post-0123456789ab-", "post", false)]
+    [InlineData("post-xyzxyzxyzxyz", "post", false)]
+    [InlineData("post-guide", "post", false)] // 人工 slug 不能被前缀误伤
+    [InlineData("category-0123456789ab", "category", true)]
+    [InlineData("tag-0123456789ab-1000", "tag", true)]
+    [InlineData("tag-0123456789ab", "post", false)]
+    public void FallbackRegexPattern_与IsFallback等价(string slug, string prefix, bool expected)
+    {
+        var normalized = SlugRules.Normalize(slug);
+        var pattern = new Regex(SlugRules.FallbackRegexPattern(prefix));
+
+        Assert.Equal(expected, pattern.IsMatch(normalized));
         Assert.Equal(expected, SlugRules.IsFallback(slug, prefix));
     }
 

@@ -78,10 +78,10 @@ const postKpis = computed(() => {
     },
     {
       key: 'slug',
-      label: '缺 slug',
-      value: formatNumber(p.missingSlugCount),
-      hint: 'Posts.Slug 为 NOT NULL + 唯一索引，正常应为 0；为 0 表示规范 URL 完整。',
-      tone: tone(p.missingSlugCount),
+      label: '占位 slug 待回填',
+      value: formatNumber(p.fallbackSlugCount),
+      hint: '统计 slug 仍为迁移/自动生成的占位形态（如 post-0123456789ab，可带 -2 等后缀）的已发布文章；这与「缺 SEO 标题」（SeoTitle 字段）是不同指标。占位 slug 可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
+      tone: tone(p.fallbackSlugCount),
     },
   ]
 })
@@ -96,6 +96,7 @@ const missingSections = computed(() => {
       count: p.missingSeoTitleCount,
       rows: p.missingSeoTitle,
       hint: 'SEO 标题为空时文章页回退使用文章标题。',
+      emptyText: '没有缺失，已全部填写',
     },
     {
       key: 'meta',
@@ -103,6 +104,7 @@ const missingSections = computed(() => {
       count: p.missingMetaDescriptionCount,
       rows: p.missingMetaDescription,
       hint: 'Meta 描述为空时文章页回退使用摘要/正文。',
+      emptyText: '没有缺失，已全部填写',
     },
     {
       key: 'og',
@@ -110,13 +112,15 @@ const missingSections = computed(() => {
       count: p.missingOgImageCount,
       rows: p.missingOgImage,
       hint: 'OgImage 为空时分享卡片回退封面或站点默认分享图。',
+      emptyText: '没有缺失，已全部填写',
     },
     {
       key: 'slug',
-      title: '缺 slug 的文章',
-      count: p.missingSlugCount,
-      rows: p.missingSlug,
-      hint: 'slug 为数据库必填；缺失通常意味着数据异常。',
+      title: '仍为占位 slug 的文章',
+      count: p.fallbackSlugCount,
+      rows: p.fallbackSlug,
+      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在「网站配置」页用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。与「缺 SEO 标题」是不同指标。',
+      emptyText: '没有占位 slug，全部已回填',
     },
   ]
 })
@@ -154,14 +158,14 @@ const taxonomyRows = computed(() => {
     {
       kind: '分类',
       total: t.categoryCount,
-      missing: t.categoriesMissingSlug,
-      rows: t.categoriesMissingSlugList,
+      fallback: t.categoriesFallbackSlug,
+      rows: t.categoriesFallbackSlugList,
     },
     {
       kind: '标签',
       total: t.tagCount,
-      missing: t.tagsMissingSlug,
-      rows: t.tagsMissingSlugList,
+      fallback: t.tagsFallbackSlug,
+      rows: t.tagsFallbackSlugList,
     },
     {
       kind: '专栏',
@@ -171,33 +175,60 @@ const taxonomyRows = computed(() => {
     },
   ]
 })
-const taxonomyMissingRows = computed(() => {
-  const list: { kind: string; name: string; slug: string }[] = []
-  for (const t of taxonomyRows.value) {
-    for (const item of t.rows) list.push({ kind: t.kind, name: item.name, slug: item.slug || '—' })
+const taxonomySlugRows = computed(() => taxonomyRows.value.filter((t) => 'fallback' in t))
+const collectionSlugRows = computed(() => taxonomyRows.value.filter((t) => 'missing' in t))
+const taxonomyIssueRows = computed(() => {
+  const list: { kind: string; name: string; slug: string; issue: string }[] = []
+  for (const t of taxonomySlugRows.value) {
+    if (!('fallback' in t)) continue
+    for (const item of t.rows) {
+      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '占位 slug' })
+    }
+  }
+  for (const t of collectionSlugRows.value) {
+    for (const item of t.rows) {
+      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '缺 slug' })
+    }
   }
   return list as unknown as Record<string, unknown>[]
 })
 const taxonomyColumns = [
   { key: 'kind', label: '类型' },
   { key: 'name', label: '名称' },
-  { key: 'slug', label: 'slug' },
+  { key: 'slug', label: '当前 slug' },
+  { key: 'issue', label: '问题' },
 ]
 const taxonomySummaryColumns = [
+  { key: 'kind', label: '类型' },
+  { key: 'total', label: '总数', align: 'right' as const },
+  { key: 'fallback', label: '占位 slug', align: 'right' as const },
+]
+const collectionSummaryColumns = [
   { key: 'kind', label: '类型' },
   { key: 'total', label: '总数', align: 'right' as const },
   { key: 'missing', label: '缺 slug', align: 'right' as const },
 ]
 const taxonomySummaryRows = computed(
   () =>
-    taxonomyRows.value.map((t) => ({ kind: t.kind, total: t.total, missing: t.missing })) as Record<
-      string,
-      unknown
-    >[],
+    taxonomySlugRows.value.map((t) => ({
+      kind: t.kind,
+      total: t.total,
+      fallback: 'fallback' in t ? t.fallback : 0,
+    })) as Record<string, unknown>[],
 )
-const taxonomyMissingCount = computed(() =>
-  taxonomyRows.value.reduce((sum, t) => sum + t.missing, 0),
+const collectionSummaryRows = computed(
+  () =>
+    collectionSlugRows.value.map((t) => ({
+      kind: t.kind,
+      total: t.total,
+      missing: 'missing' in t ? t.missing : 0,
+    })) as Record<string, unknown>[],
 )
+const taxonomyIssueCount = computed(() => {
+  const t = data.value?.taxonomies
+  if (!t) return 0
+  return t.categoriesFallbackSlug + t.tagsFallbackSlug + t.collectionsMissingSlug
+})
 const listLimit = computed(() => data.value?.listLimit ?? 50)
 const sitemapParts = computed(() => {
   const s = data.value?.sitemap
@@ -351,7 +382,7 @@ const sitemapParts = computed(() => {
           <DataTable
             :columns="issueColumns"
             :rows="issueRows(section.rows)"
-            :empty-text="section.count === 0 ? '没有缺失，已全部填写' : '仅展示前 ' + listLimit + ' 条'"
+            :empty-text="section.count === 0 ? section.emptyText : '仅展示前 ' + listLimit + ' 条'"
             max-height="320px"
           >
             <template #cell-title="{ row }">
@@ -370,23 +401,36 @@ const sitemapParts = computed(() => {
         <div class="panel-head">
           <div>
             <h2 id="seo-taxonomy-title" class="panel-title">
-              分类 / 标签 / 专栏 slug
-              <span class="badge badge-pill" :class="taxonomyMissingCount === 0 ? 'badge-success' : 'badge-danger'">
-                {{ taxonomyMissingCount === 0 ? '全部完整' : `缺 ${taxonomyMissingCount} 个` }}
+              分类 / 标签占位 slug · 专栏缺 slug
+              <span class="badge badge-pill" :class="taxonomyIssueCount === 0 ? 'badge-success' : 'badge-warning'">
+                {{ taxonomyIssueCount === 0 ? '全部完整' : `待处理 ${taxonomyIssueCount} 个` }}
               </span>
             </h2>
             <p class="panel-hint">
-              数据库 NOT NULL + 确定性 fallback 保证 slug 非空；占位 slug（post-/category-/tag- 开头）可在「网站配置」页用 DeepSeek 回填，本站内 SEO 页不改内容。
+              分类/标签的 slug 仍为迁移/自动生成的占位形态（category-/tag- 开头 + 12 位 hex）时，可在「网站配置」页用 DeepSeek 回填；回填后旧占位 URL 不保留（无 SlugHistory）。专栏没有自动 fallback，仍按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。
             </p>
           </div>
         </div>
-        <DataTable :columns="taxonomySummaryColumns" :rows="taxonomySummaryRows" empty-text="暂无分类/标签/专栏" />
         <DataTable
-          v-if="taxonomyMissingCount > 0"
+          :columns="taxonomySummaryColumns"
+          :rows="taxonomySummaryRows"
+          caption="分类 / 标签：占位 slug（待回填）"
+          empty-text="暂无分类/标签"
+        />
+        <DataTable
+          class="taxonomy-collection-table"
+          :columns="collectionSummaryColumns"
+          :rows="collectionSummaryRows"
+          caption="专栏：缺 slug（没有自动 fallback）"
+          empty-text="暂无专栏"
+        />
+        <DataTable
+          v-if="taxonomyIssueCount > 0"
           class="taxonomy-missing-table"
           :columns="taxonomyColumns"
-          :rows="taxonomyMissingRows"
-          empty-text="没有缺失 slug"
+          :rows="taxonomyIssueRows"
+          caption="占位 slug / 缺 slug 明细"
+          empty-text="没有占位 slug 或缺失"
         />
       </section>
 
@@ -406,16 +450,51 @@ const sitemapParts = computed(() => {
 }
 .kpi-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
   gap: var(--space-3);
+}
+/* 宽屏限制列数：KPI 2–6 列（窄屏由 auto-fit 决定），避免在 1920/2560/3840 被拉成一排超宽小卡 */
+@media (min-width: 1280px) {
+  .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1700px) {
+  .kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (min-width: 2300px) {
+  .kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
 }
 .analytics-grid {
   display: grid;
   gap: var(--space-4);
   min-width: 0;
 }
+/* 宽屏图表 2–3 列封顶：两列网格恒为 2 列（窄屏 1 列），三列网格在宽屏最多 3 列 */
 .analytics-grid.two-cols {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.analytics-grid.three-cols {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1279px) {
+  .analytics-grid.three-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1023px) {
+  .analytics-grid.two-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .analytics-grid.three-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
 }
 .panel {
   transition: none;
@@ -522,6 +601,9 @@ const sitemapParts = computed(() => {
   font-variant-numeric: tabular-nums;
 }
 .taxonomy-missing-table {
+  margin-top: var(--space-3);
+}
+.taxonomy-collection-table {
   margin-top: var(--space-3);
 }
 .banner {

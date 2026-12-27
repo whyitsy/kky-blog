@@ -132,11 +132,16 @@ namespace Blog.Application.Services.Dashboard
 
     public sealed record SeoSlugIssueDto(Guid Id, string Name, string Slug);
 
-    /// <summary>已发布文章的站内 SEO 字段缺失统计（列表最多 <c>ListLimit</c> 条，计数为全量）</summary>
+    /// <summary>
+    /// 已发布文章的站内 SEO 字段缺失与占位 slug 统计（列表最多 <c>ListLimit</c> 条，计数为全量）。
+    ///
+    /// <para>「占位 slug」指仍为迁移/自动生成形态（<c>post-{Id前12位hex}</c>，可带 <c>-2</c> 等唯一化后缀）
+    /// 的 slug，判定与 <see cref="Common.SlugRules.IsFallback"/> 等价；它与「缺 SEO 标题」是不同指标（URL 标识 vs 搜索摘要）。</para>
+    /// </summary>
     public sealed record SeoPostAuditDto(
         int PublishedCount,
-        int MissingSlugCount,
-        IReadOnlyList<SeoIssuePostDto> MissingSlug,
+        int FallbackSlugCount,
+        IReadOnlyList<SeoIssuePostDto> FallbackSlug,
         int MissingSeoTitleCount,
         IReadOnlyList<SeoIssuePostDto> MissingSeoTitle,
         int MissingMetaDescriptionCount,
@@ -144,14 +149,17 @@ namespace Blog.Application.Services.Dashboard
         int MissingOgImageCount,
         IReadOnlyList<SeoIssuePostDto> MissingOgImage);
 
-    /// <summary>分类/标签/专栏的 slug 缺失检查（数据库 NOT NULL，正常应为 0）</summary>
+    /// <summary>
+    /// 分类/标签的占位 slug 统计（<c>category-...</c>/<c>tag-...</c> fallback 形态）与专栏的 slug 缺失检查。
+    /// 专栏没有自动 fallback；分类/标签/专栏的 slug 都是数据库 NOT NULL，因此专栏「缺失」正常应为 0。
+    /// </summary>
     public sealed record SeoSlugAuditDto(
         int CategoryCount,
-        int CategoriesMissingSlug,
-        IReadOnlyList<SeoSlugIssueDto> CategoriesMissingSlugList,
+        int CategoriesFallbackSlug,
+        IReadOnlyList<SeoSlugIssueDto> CategoriesFallbackSlugList,
         int TagCount,
-        int TagsMissingSlug,
-        IReadOnlyList<SeoSlugIssueDto> TagsMissingSlugList,
+        int TagsFallbackSlug,
+        IReadOnlyList<SeoSlugIssueDto> TagsFallbackSlugList,
         int CollectionCount,
         int CollectionsMissingSlug,
         IReadOnlyList<SeoSlugIssueDto> CollectionsMissingSlugList);
