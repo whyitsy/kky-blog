@@ -30,6 +30,14 @@ export function getPostDetail(id: string): Promise<PostDetailDto> {
 }
 
 /**
+ * 按 slug 取公开文章详情（**只读、不计数**；草稿/未发布/不存在统一 404）。
+ * 公开文章页 `/post/{slug}` 使用它；旧按 id 的公开详情仅保留给后台/内部。
+ */
+export function getPostBySlug(slug: string): Promise<PostDetailDto> {
+  return get(`/api/posts/by-slug/${encodeURIComponent(slug)}`)
+}
+
+/**
  * 只读详情：**不会**让浏览量 +1，供管理端/编辑器取数据（含 version）用。
  * 需要登录。用于修掉「后台点一次编辑就 +1」造成的浏览量失真。
  */
@@ -60,6 +68,10 @@ export function createPost(payload: PostPayload): Promise<PostDetailDto> {
     collectionIds: payload.collectionIds ?? [],
     authorId: null,
     publish: payload.publish ?? true,
+    slug: payload.slug?.trim() || null,
+    seoTitle: payload.seoTitle?.trim() || null,
+    metaDescription: payload.metaDescription?.trim() || null,
+    ogImage: payload.ogImage?.trim() || null,
   })
 }
 
@@ -75,6 +87,13 @@ export function updatePost(id: string, payload: PostPayload): Promise<PostDetail
     tagIds: payload.tagIds,
     collectionIds: payload.collectionIds ?? [],
     version: payload.version,
+    // slug：空白表示保留原 slug（不自动改写已有地址）
+    slug: payload.slug?.trim() || null,
+    // SEO 字段：undefined 不发送语义以保留原值；传空字符串才是清空。
+    // 这里显式区分 null（保留）与 ''（清空），避免旧调用把已有 SEO 清掉。
+    seoTitle: payload.seoTitle === undefined ? null : payload.seoTitle.trim(),
+    metaDescription: payload.metaDescription === undefined ? null : payload.metaDescription.trim(),
+    ogImage: payload.ogImage === undefined ? null : payload.ogImage.trim(),
   })
 }
 

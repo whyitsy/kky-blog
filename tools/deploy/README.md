@@ -82,7 +82,7 @@ scp tools/deploy/deploy.sh <用户>@<服务器>:/opt/blog/tools/deploy/
 
 # ③ 服务器：一条命令装完
 cd /opt/blog
-IMAGE_PREFIX=ghcr.io/<owner>/<repo> bash tools/deploy/deploy.sh init blog-images-<时间戳>.tar.gz blog.example.com
+IMAGE_PREFIX=ghcr.io/<owner>/<repo> bash tools/deploy/deploy.sh init blog-images-<时间戳>.tar.gz www.blog.example.com
 ```
 
 `IMAGE_PREFIX` 只有配了它，以后才能用 `update` 走 GHCR；不配也能用，但 `.env` 里是 `CHANGE_ME` 占位，`update` 会直接报错提醒你补。
@@ -140,14 +140,18 @@ docker compose up -d --force-recreate webapi nginx
 ## 5. HTTPS / 换域名
 
 ```bash
-bash tools/deploy/deploy.sh https blog.example.com [you@example.com]
+bash tools/deploy/deploy.sh https www.blog.example.com [you@example.com]
 ```
 
-脚本做四件事：装 Caddy（已装则跳过）→ 写 `/etc/caddy/Caddyfile`（域名反代到 `127.0.0.1:8080`）
+脚本做四件事：装 Caddy（已装则跳过）→ 写 `/etc/caddy/Caddyfile`（规范域名反代到 `127.0.0.1:8080`）
 → `caddy validate` → `systemctl reload caddy`。证书的申请与续期由 Caddy 自动完成。
 
-前置条件：**域名的 A 记录已经指向这台机器**（Let's Encrypt 要回连验证），
-并且防火墙与云厂商安全组都放行 **80 / 443** 两个端口。
+**规范域名**：本项目取 `www.kkynet.site`。以 `www.` 开头的域名传给 `https`/`init` 时，脚本会自动为裸域
+（`kkynet.site`）添加 `redir https://www.kkynet.site{uri} permanent`（以及 HTTP→HTTPS 由 Caddy 自动处理）；
+`SITE_PUBLIC_BASE_URL` 必须与此规范域名一致。
+
+前置条件：**规范域名与裸域的 A 记录都已指向这台机器**（Let's Encrypt 要回连验证），
+并且防火墙与云厂商安全组都放行 **80 / 443** 两个端口（裸域重定向同样需要证书）。
 
 > 反代之后容器 nginx 看到的对端会变成宿主机，「每 IP 限流」会退化成全站共用一个桶。
 > `deploy/nginx.conf` 里的 `realip` 配置就是修这个的 —— 改过它必须重新构建 nginx 镜像。

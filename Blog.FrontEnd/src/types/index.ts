@@ -18,6 +18,8 @@ export interface PagedResult<T> {
 export interface TagDto {
   id: string
   name: string
+  /** 规范 URL 中的 slug（用于 /tags/{slug}） */
+  slug: string
   postCount: number
   version: number
 }
@@ -25,19 +27,23 @@ export interface TagDto {
 export interface CategoryDto {
   id: string
   name: string
+  /** 规范 URL 中的 slug（用于 /categories/{slug}） */
+  slug: string
   postCount: number
   version: number
 }
 
 export interface PostListItemDto {
   id: string
-  /** 规范 slug（Stage 2 SEO 改造后由后端下发；未下发时前端仍走 /post/{id}） */
-  slug?: string
   title: string
+  /** 规范 URL 中的 slug（用于 /post/{slug}；埋点 targetSlug 也使用它） */
+  slug: string
   summary: string
   coverImage: string
   categoryId: string | null
   categoryName: string | null
+  /** 所属分类的 slug；无分类或尚未回填时为 null */
+  categorySlug: string | null
   tags: TagDto[]
   /** 所属专栏（管理列表展示归属；公开卡片暂不使用） */
   collections: CollectionBriefDto[]
@@ -47,14 +53,22 @@ export interface PostListItemDto {
 
 export interface PostDetailDto {
   id: string
-  /** 规范 slug（Stage 2 SEO 改造后由后端下发；未下发时按当前路由参数回退） */
-  slug?: string
   title: string
+  /** 规范 URL 中的 slug（用于 /post/{slug}；埋点 targetSlug 也使用它） */
+  slug: string
   content: string
   summary: string
   coverImage: string
+  /** SEO 标题（可空，缺省回退为文章标题） */
+  seoTitle: string | null
+  /** Meta 描述（可空，缺省回退摘要/正文纯文本） */
+  metaDescription: string | null
+  /** OG 分享图（可空，仅本站媒体地址，缺省回退封面/站点默认图） */
+  ogImage: string | null
   categoryId: string | null
   categoryName: string | null
+  /** 所属分类的 slug；无分类或尚未回填时为 null */
+  categorySlug: string | null
   tags: TagDto[]
   /** 所属专栏（一篇文章可属于多个），按专栏内排序 */
   collections: CollectionBriefDto[]
@@ -72,9 +86,9 @@ export interface PostDetailDto {
 
 export interface ArchiveItemDto {
   id: string
-  /** 规范 slug（可选；SEO 改造后由后端下发） */
-  slug?: string
   title: string
+  /** 规范 URL 中的 slug（归档条目同样需要 /post/{slug}；埋点 targetSlug 也使用它） */
+  slug: string
   publishedAt: string
 }
 
@@ -93,6 +107,11 @@ export const SiteConfigKey = {
   FoundingDate: 'FoundingDate',
   HeroBackground: 'HeroBackground',
   ContentBackground: 'ContentBackground',
+  SiteDescription: 'SiteDescription',
+  SiteDefaultOgImage: 'SiteDefaultOgImage',
+  SiteVerificationGoogle: 'SiteVerificationGoogle',
+  SiteVerificationBing: 'SiteVerificationBing',
+  SiteVerificationBaidu: 'SiteVerificationBaidu',
 } as const
 
 export type SiteConfigKeyValue = (typeof SiteConfigKey)[keyof typeof SiteConfigKey]
@@ -115,6 +134,14 @@ export interface SiteConfigDto {
    */
   contentBackgrounds: string[]
   foundingDate: string | null
+  /** 站点默认描述（首页/列表页元数据；可空） */
+  siteDescription: string | null
+  /** 站点默认 OG 图（仅本站媒体地址；可空） */
+  siteDefaultOgImage: string | null
+  /** 站长平台验证码（写入对应 meta 标签；可空） */
+  siteVerificationGoogle: string | null
+  siteVerificationBing: string | null
+  siteVerificationBaidu: string | null
   /** 各配置项当前的乐观锁版本号（Key -> Version）；缺失的 Key 表示尚未创建，保存时版本号传 0 */
   versions: Record<string, number>
 }
@@ -204,6 +231,39 @@ export interface PostPayload {
   publish?: boolean
   /** 更新时必须携带版本号（由 PostDetailDto.version 提供），创建时可省略 */
   version?: number
+  /**
+   * 规范 URL 中的 slug（可选）。
+   * 创建时留空由后端生成（DeepSeek → 确定性 fallback）；更新时留空保留原 slug。
+   * 显式填写须符合 `^[a-z0-9]+(?:-[a-z0-9]+)*$` 且不超过 200 字符。
+   */
+  slug?: string
+  /** SEO 标题（可选；更新时传空字符串表示清空，传 undefined 表示保留原值） */
+  seoTitle?: string
+  /** Meta 描述（可选；更新时传空字符串表示清空，传 undefined 表示保留原值） */
+  metaDescription?: string
+  /** OG 图（可选；仅本站媒体地址；更新时传空字符串表示清空，传 undefined 表示保留原值） */
+  ogImage?: string
+}
+
+/** 分类/标签创建与更新请求体（slug 可选：留空由后端生成 / 更新时保留原值） */
+export interface TaxonomyPayload {
+  name: string
+  slug?: string
+}
+
+/** 管理端 slug 回填结果（`POST /api/admin/seo/backfill-slugs`） */
+export interface SlugBackfillResultDto {
+  postsUpdated: number
+  categoriesUpdated: number
+  tagsUpdated: number
+  totalUpdated: number
+  /** 处理完本次 limit 后仍为占位形态（fallback）的剩余条数 */
+  postsRemaining: number
+  categoriesRemaining: number
+  tagsRemaining: number
+  totalRemaining: number
+  /** 本次每类最多处理的条数 */
+  limit: number
 }
 
 /* ------------------------------------------------------------------ 认证 */
@@ -291,9 +351,9 @@ export interface CollectionDto {
 /** 专栏内的文章条目（按专栏内 SortOrder） */
 export interface CollectionPostItemDto {
   id: string
-  /** 规范 slug（可选；SEO 改造后由后端下发） */
-  slug?: string
   title: string
+  /** 规范 URL 中的 slug（专栏内文章同样链接到 /post/{slug}；埋点 targetSlug 也使用它） */
+  slug: string
   summary: string
   coverImage: string
   publishedAt: string | null

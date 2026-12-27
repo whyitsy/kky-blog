@@ -3,6 +3,7 @@ import { computed, onMounted, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { deletePost, getPostDetailReadonly, getPosts, publishPost } from '@/api/posts'
 import { useAuthStore } from '@/stores/auth'
+import { postPath } from '@/utils/seo'
 import PostListRowSkeleton from '@/ui/components/skeleton/PostListRowSkeleton.vue'
 import type { PagedResult, PostListItemDto } from '@/types'
 
@@ -124,7 +125,7 @@ function canNext() {
       </div>
       <div v-for="p in visibleItems" :key="p.id" class="table-row">
         <span class="col-title">
-          <RouterLink :to="`/post/${p.id}`" class="title-link" :title="p.title">{{ p.title }}</RouterLink>
+          <RouterLink :to="postPath(p.slug)" class="title-link" :title="p.title">{{ p.title }}</RouterLink>
         </span>
         <span>
           <span v-if="!p.publishedAt" class="badge badge-pill badge-warning">草稿</span>

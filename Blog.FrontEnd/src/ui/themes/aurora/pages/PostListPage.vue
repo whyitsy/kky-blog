@@ -21,7 +21,7 @@ defineProps<{ model: PostListPageModel }>()
       <PostCardList
         :result="model.result"
         :loading="model.loading"
-        @page-change="model.goPage"
+        :page-link="model.pageLink"
       />
     </div>
   </div>

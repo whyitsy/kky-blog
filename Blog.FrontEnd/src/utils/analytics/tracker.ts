@@ -208,6 +208,8 @@ export function derivePostClickFrom(nav: NavigationSnapshot): PostClickSource {
       return 'collection'
     case 'tags':
     case 'categories':
+    case 'tag-detail':
+    case 'category-detail':
       return 'taxonomy'
     case 'post-list':
       if ((query.tagId ?? '') || (query.categoryId ?? '')) return 'taxonomy'

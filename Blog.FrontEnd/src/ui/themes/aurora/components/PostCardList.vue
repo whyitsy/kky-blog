@@ -21,6 +21,8 @@ const props = defineProps<{
   result: PagedResult<PostListItemDto> | null
   loading: boolean
   skeletonCount?: number
+  /** 第 N 页的规范链接（透传给 PaginationBar 的 RouterLink） */
+  pageLink: (page: number) => string
 }>()
 
 const emit = defineEmits<{ (e: 'page-change', page: number): void }>()
@@ -101,6 +103,7 @@ onBeforeUnmount(teardownReveal)
         :page="result.page"
         :total-pages="result.totalPages"
         :total-count="result.total"
+        :page-link="pageLink"
         @change="emit('page-change', $event)"
       />
     </template>

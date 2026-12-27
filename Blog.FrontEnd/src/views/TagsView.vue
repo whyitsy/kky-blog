@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
 import { getTags } from '@/api/tags'
+import { tagPath } from '@/utils/seo'
 import { trackPageReady } from '@/utils/analytics'
 import type { TagDto } from '@/types'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
@@ -10,7 +10,6 @@ import { useThemePage, type TaxonomyPageModel } from '@/ui'
  * 标签墙数据控制器：拉标签，归一化成 taxonomy 页面模型（kind='tag'）。
  * 视觉由主题的 taxonomy 页面组件统一渲染（标签/分类共用同一个页面组件）。
  */
-const router = useRouter()
 const page = useThemePage('taxonomy')
 
 const tags = ref<TagDto[]>([])
@@ -39,19 +38,18 @@ onMounted(async () => {
 onBeforeUnmount(() => {
   disposed = true
 })
-
-function goTag(id: string) {
-  router.push({ path: '/posts', query: { tagId: id } })
-}
-
 const model = computed<TaxonomyPageModel>(() => ({
   kind: 'tag',
   eyebrow: `TAGS · 共 ${tags.value.length} 个标签`,
   title: '标签墙',
   subtitle: '点击标签，查看该标签下的全部文章。',
-  items: tags.value.map((tag) => ({ id: tag.id, name: tag.name, count: tag.postCount })),
+  items: tags.value.map((tag) => ({
+    id: tag.id,
+    name: tag.name,
+    count: tag.postCount,
+    to: tagPath(tag.slug),
+  })),
   loading: loading.value,
-  onSelect: goTag,
 }))
 </script>
 
