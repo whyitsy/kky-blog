@@ -1,4 +1,5 @@
 using Blog.Application.Common;
+using Blog.Application.Common.Exceptions;
 using Blog.Application.Services.Category;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -23,6 +24,15 @@ namespace Blog.WebApi.Controllers
         {
             var items = await _categories.GetAllAsync(cancellationToken);
             return ApiResponse<List<CategoryDto>>.Ok(items);
+        }
+
+        /// <summary>按 slug 取分类（公开只读；不存在/非法 slug 返回 404）</summary>
+        [HttpGet("by-slug/{slug}")]
+        public async Task<ApiResponse<CategoryDto>> GetBySlug(string slug, CancellationToken cancellationToken)
+        {
+            var item = await _categories.GetBySlugAsync(slug, cancellationToken)
+                ?? throw new BusinessException("分类不存在", ErrorCodes.NotFound);
+            return ApiResponse<CategoryDto>.Ok(item);
         }
 
         /// <summary>创建分类（仅管理员；Author 不能创建分类/标签）</summary>

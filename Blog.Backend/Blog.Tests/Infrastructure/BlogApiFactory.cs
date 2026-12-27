@@ -79,6 +79,11 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
                 // 用随机 db index 隔离：Redis 默认支持 16 个库，测试只碰自己那一个，
                 // 既不读开发环境的 key，也不会把开发环境的帖子列表缓存冲掉。
                 ["Cache:RedisConnection"] = BuildIsolatedRedisConnection(),
+
+                // 测试绝不调用真实 DeepSeek API：默认清空 Key，新内容走确定性 fallback。
+                // 需要验证「自动生成」或「回填」的用例用 WithWebHostBuilder 注入 fake HTTP handler，
+                // 并在那里显式提供测试 Key（见 Integration/SeoBackfillTests.cs）。
+                ["DeepSeek:ApiKey"] = "",
             });
         });
     }
@@ -204,8 +209,9 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
     ///   ② 回退到 Blog.WebApi/appsettings.Development.json 的连接串（开发机默认值，检出即有）。
     ///
     /// 两者都只提供「主机 / 端口 / 用户名 / 密码」，**库名**由本类换成随机测试库（见构造函数）。
+    /// 迁移补测类也复用本方法（public 而非 private 仅为此）。
     /// </summary>
-    private static string ResolveConnectionString()
+    public static string ResolveConnectionString()
     {
         var fromEnvironment = Environment.GetEnvironmentVariable(ConnectionStringEnvVar);
         if (!string.IsNullOrWhiteSpace(fromEnvironment))

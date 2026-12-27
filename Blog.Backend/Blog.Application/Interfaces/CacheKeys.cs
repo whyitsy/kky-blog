@@ -18,14 +18,18 @@ namespace Blog.Application.Interfaces
     {
         private const string Prefix = "blog:";
 
-        /// <summary>缓存结构版本。DTO 结构发生不兼容变更时 +1</summary>
-        private const int Version = 1;
+        /// <summary>
+        /// 缓存结构版本。DTO 结构发生不兼容变更时 +1。
+        /// v2：PostCardDto/PostDetailDto 增加 slug 与 SEO 字段、SiteConfigDto 增加站点 SEO 字段。
+        /// </summary>
+        private const int Version = 2;
 
         public const string PostsPrefix = Prefix + "posts:";
         public const string SitePrefix = Prefix + "site:";
         public const string TaxonomyPrefix = Prefix + "taxonomy:";
         public const string StatsPrefix = Prefix + "stats:";
         public const string AuthPrefix = Prefix + "auth:";
+        public const string SeoPrefix = Prefix + "seo:";
 
         // ---------------------------------------------------------------- posts
 
@@ -38,6 +42,10 @@ namespace Blog.Application.Interfaces
             $":u{(query.IncludeUnpublished ? 1 : 0)}";
 
         public static string PostDetail(Guid id) => $"{PostsPrefix}detail:v{Version}:{id}";
+
+        /// <summary>公开只读详情（按 slug）。与会计数的 Id 详情分键，避免浏览量语义混用</summary>
+        public static string PostDetailBySlug(string slug) =>
+            $"{PostsPrefix}detail-by-slug:v{Version}:{slug}";
 
         /// <summary>
         /// 归档列表。版本段与其它键同源（<c>v{Version}</c>），**不要写死 v1**：
@@ -73,6 +81,15 @@ namespace Blog.Application.Interfaces
         public static string SiteSocialLinksAll => $"{SitePrefix}social:v{Version}:all";
 
         public static string SiteStats => $"{StatsPrefix}summary:v{Version}:-";
+
+        // ---------------------------------------------------------------- seo
+
+        /// <summary>sitemap / RSS / robots 的缓存键包含规范域名：切换域名后不会读到旧链接</summary>
+        public static string Sitemap(string baseUrl) => $"{SeoPrefix}sitemap:v{Version}:{Hash(baseUrl)}";
+
+        public static string Rss(string baseUrl) => $"{SeoPrefix}rss:v{Version}:{Hash(baseUrl)}";
+
+        public static string Robots(string baseUrl) => $"{SeoPrefix}robots:v{Version}:{Hash(baseUrl)}";
 
         // ---------------------------------------------------------------- auth
 

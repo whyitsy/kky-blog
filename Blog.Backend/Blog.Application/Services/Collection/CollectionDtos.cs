@@ -33,6 +33,7 @@ namespace Blog.Application.Services.Collection
     public record CollectionPostItemDto(
         Guid Id,
         string Title,
+        string Slug,
         string Summary,
         string CoverImage,
         DateTimeOffset? PublishedAt,

@@ -1,6 +1,7 @@
 using Blog.Application.Common;
 using Blog.Application.Common.Exceptions;
 using Blog.Application.Interfaces;
+using Blog.Application.Services.Seo;
 using Blog.Domain.Entities;
 using Blog.Domain.IRepository;
 using CategoryEntity = Blog.Domain.Entities.Category;
@@ -15,17 +16,20 @@ namespace Blog.Application.Services.Category
         private readonly ICategoryQueryRepository _categoryQuery;
         private readonly IUnitOfWork _uow;
         private readonly ICacheService _cache;
+        private readonly ISlugGenerator _slugGenerator;
 
         public CategoryService(
             ICategoryRepository categories,
             ICategoryQueryRepository categoryQuery,
             IUnitOfWork uow,
-            ICacheService cache)
+            ICacheService cache,
+            ISlugGenerator slugGenerator)
         {
             _categories = categories;
             _categoryQuery = categoryQuery;
             _uow = uow;
             _cache = cache;
+            _slugGenerator = slugGenerator;
         }
 
         public async Task<List<CategoryDto>> GetAllAsync(CancellationToken cancellationToken = default)
@@ -40,6 +44,13 @@ namespace Blog.Application.Services.Category
             return items ?? [];
         }
 
+        public Task<CategoryDto?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default)
+        {
+            var normalized = SlugRules.Normalize(slug);
+            if (!SlugRules.IsValid(normalized)) return Task.FromResult<CategoryDto?>(null);
+            return _categoryQuery.GetBySlugAsync(normalized, cancellationToken);
+        }
+
         public async Task<CategoryDto> CreateAsync(CreateCategoryRequest request, CancellationToken cancellationToken = default)
         {
             ValidateName(request.Name);
@@ -48,11 +59,15 @@ namespace Blog.Application.Services.Category
                 throw new BusinessException($"分类「{request.Name}」已存在", ErrorCodes.BusinessRule);
 
             var category = new CategoryEntity(request.Name);
+            // slug：显式传入 → 校验/冲突 4003；留空 → DeepSeek 生成，失败回退 category-{Id前12位hex}
+            var slug = await ResolveCreateSlugAsync(request.Slug, request.Name, category.Id, cancellationToken);
+            category.UpdateSlug(slug);
+
             await _categories.AddAsync(category, cancellationToken);
             await _uow.SaveChangesAsync(cancellationToken);
             await InvalidateAsync(cancellationToken);
 
-            return new CategoryDto(category.Id, category.Name, 0, category.Version);
+            return new CategoryDto(category.Id, category.Name, category.Slug, 0, category.Version);
         }
 
         public async Task<CategoryDto> UpdateAsync(Guid id, UpdateCategoryRequest request, CancellationToken cancellationToken = default)
@@ -71,11 +86,12 @@ namespace Blog.Application.Services.Category
                 throw new BusinessException($"分类「{request.Name}」已存在", ErrorCodes.BusinessRule);
             }
 
-            category.Update(request.Name);
+            var slug = await ResolveUpdateSlugAsync(category, request.Slug, request.Name, cancellationToken);
+            category.Update(request.Name, slug);
             await _uow.SaveChangesAsync(cancellationToken);
             await InvalidateAsync(cancellationToken);
 
-            return new CategoryDto(category.Id, category.Name,
+            return new CategoryDto(category.Id, category.Name, category.Slug,
                 await CountPosts(category.Id, cancellationToken), category.Version);
         }
 
@@ -107,8 +123,58 @@ namespace Blog.Application.Services.Category
         private Task InvalidateAsync(CancellationToken cancellationToken) =>
             Task.WhenAll(
                 _cache.RemoveAsync(CacheKeys.Categories, cancellationToken),
+                _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken),
                 _cache.RemoveAsync(CacheKeys.SiteStats, cancellationToken),
                 _cache.RemoveByPrefixAsync(CacheKeys.PostsPrefix, cancellationToken));
+
+        private async Task<string> ResolveCreateSlugAsync(string? requestedSlug, string name, Guid categoryId,
+            CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrWhiteSpace(requestedSlug))
+            {
+                return await SlugResolver.ResolveExplicitAsync(
+                    requestedSlug,
+                    "分类 slug",
+                    candidate => _categories.ExistsBySlugAsync(candidate, excludeId: null, cancellationToken),
+                    cancellationToken);
+            }
+
+            return await SlugResolver.GenerateAsync(
+                _slugGenerator,
+                SlugEntityKind.Category,
+                name,
+                SlugRules.CategoryFallbackPrefix,
+                categoryId,
+                candidate => _categories.ExistsBySlugAsync(candidate, excludeId: null, cancellationToken),
+                cancellationToken);
+        }
+
+        private async Task<string> ResolveUpdateSlugAsync(CategoryEntity category, string? requestedSlug, string name,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(requestedSlug))
+            {
+                if (!string.IsNullOrWhiteSpace(category.Slug)) return category.Slug;
+
+                return await SlugResolver.GenerateAsync(
+                    _slugGenerator,
+                    SlugEntityKind.Category,
+                    name,
+                    SlugRules.CategoryFallbackPrefix,
+                    category.Id,
+                    candidate => _categories.ExistsBySlugAsync(candidate, excludeId: category.Id, cancellationToken),
+                    cancellationToken);
+            }
+
+            var normalized = SlugRules.ValidateExplicit(requestedSlug, "分类 slug");
+            if (string.Equals(normalized, category.Slug, StringComparison.Ordinal)) return category.Slug;
+
+            return await SlugResolver.ResolveExplicitAsync(
+                normalized,
+                "分类 slug",
+                candidate => _categories.ExistsBySlugAsync(candidate, excludeId: category.Id, cancellationToken),
+                cancellationToken);
+        }
 
         private static void ValidateName(string name)
         {

@@ -2,6 +2,7 @@ using Blog.Application.Common;
 using Blog.Application.Common.Exceptions;
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Post;
+using Blog.Application.Services.Seo;
 using Blog.Domain.Entities;
 using Blog.Domain.IRepository;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -215,7 +216,8 @@ public sealed class PostServiceTests
         Mock<IAuthorRepository> Authors,
         Mock<ICollectionRepository> Collections,
         Mock<IUnitOfWork> Uow,
-        Mock<ICacheService> Cache);
+        Mock<ICacheService> Cache,
+        Mock<ISlugGenerator> SlugGenerator);
 
     /// <summary>
     /// 构造被测服务。所有协作者都用 Moq；
@@ -232,7 +234,8 @@ public sealed class PostServiceTests
             new Mock<IAuthorRepository>(),
             new Mock<ICollectionRepository>(),
             new Mock<IUnitOfWork>(),
-            new Mock<ICacheService>());
+            new Mock<ICacheService>(),
+            new Mock<ISlugGenerator>());
 
         // 缓存直通：不缓存、直接回源，让断言只关注业务逻辑
         mocks.Cache
@@ -248,13 +251,20 @@ public sealed class PostServiceTests
         mocks.Authors.Setup(r => r.GetAllAsync(It.IsAny<CancellationToken>())).ReturnsAsync([]);
         mocks.Collections.Setup(r => r.GetByIdsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<CancellationToken>()))
                          .ReturnsAsync([]);
+        mocks.Posts.Setup(r => r.ExistsBySlugAsync(It.IsAny<string>(), It.IsAny<Guid?>(), It.IsAny<CancellationToken>()))
+                   .ReturnsAsync(false);
+        // 默认：DeepSeek 未配置 → 走确定性 fallback（各测试按需覆盖为成功结果）
+        mocks.SlugGenerator
+            .Setup(g => g.GenerateAsync(It.IsAny<SlugEntityKind>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(SlugGenerationResult.NotConfigured("test"));
+        mocks.SlugGenerator.SetupGet(g => g.IsConfigured).Returns(false);
 
         // 写操作成功后服务会**回读**详情（LoadDetailOrThrowAsync）。
         // 不 stub 会返回 null 并被当作「文章不存在」而抛 404，掩盖真正要断言的行为。
         mocks.PostQuery
             .Setup(q => q.GetDetailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => new PostDetailDto(
-                id, "回读标题", "回读正文", "回读摘要", "", null, null, [], [], Guid.Empty, null, null,
+                id, "回读标题", "回读-slug", "回读正文", "回读摘要", "", null, null, null, null, null, null, [], [], Guid.Empty, null, null,
                 null, null, null, 0, 0, 1));
 
         var currentUser = new Mock<ICurrentUser>();
@@ -266,13 +276,17 @@ public sealed class PostServiceTests
         var service = new PostService(
             mocks.PostQuery.Object, mocks.Posts.Object, mocks.Tags.Object, mocks.Categories.Object,
             mocks.Authors.Object, mocks.Collections.Object, mocks.Uow.Object, mocks.Cache.Object,
-            currentUser.Object);
+            currentUser.Object, mocks.SlugGenerator.Object);
 
         return (service, mocks);
     }
 
     /// <summary>构造一篇文章（AuthorId 可空，按实体公开构造函数创建）</summary>
-    private static PostEntity NewPost(Guid? createdByUserId) =>
-        new("初始标题", "初始正文", summary: null, authorId: null, categoryId: null,
+    private static PostEntity NewPost(Guid? createdByUserId)
+    {
+        var post = new PostEntity("初始标题", "初始正文", summary: null, authorId: null, categoryId: null,
             coverImage: "", createdByUserId: createdByUserId, publishNow: false);
+        post.UpdateSlug("initial-post");
+        return post;
+    }
 }

@@ -56,6 +56,11 @@ namespace Blog.Application.Services.Site
                 MediaPath.ParseList(dict.GetValueOrDefault(SiteConfigKeys.ContentBackground)),
                 DateTimeOffset.TryParse(dict.GetValueOrDefault(SiteConfigKeys.FoundingDate), out var founding)
                     ? founding : null,
+                NullIfEmpty(dict.GetValueOrDefault(SiteConfigKeys.SiteDescription)),
+                NullIfEmpty(dict.GetValueOrDefault(SiteConfigKeys.SiteDefaultOgImage)),
+                NullIfEmpty(dict.GetValueOrDefault(SiteConfigKeys.SiteVerificationGoogle)),
+                NullIfEmpty(dict.GetValueOrDefault(SiteConfigKeys.SiteVerificationBing)),
+                NullIfEmpty(dict.GetValueOrDefault(SiteConfigKeys.SiteVerificationBaidu)),
                 items.ToDictionary(i => i.Key, i => i.Version, StringComparer.OrdinalIgnoreCase));
         }
 
@@ -92,6 +97,8 @@ namespace Blog.Application.Services.Site
 
             await _uow.SaveChangesAsync(cancellationToken);
             await _cache.RemoveAsync(CacheKeys.SiteConfig, cancellationToken);
+            // 站点名称/描述/默认分享图/验证码都影响 sitemap/RSS/robots 的输出
+            await _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken);
 
             return await GetConfigAsync(cancellationToken);
         }
@@ -104,6 +111,8 @@ namespace Blog.Application.Services.Site
         /// </summary>
         private static string NormalizeConfigValue(string key, string value)
         {
+            value ??= string.Empty;
+
             if (key.Equals(SiteConfigKeys.SiteLogo, StringComparison.OrdinalIgnoreCase))
                 return MediaPath.Validate(value, "站点 Logo");
 
@@ -113,7 +122,31 @@ namespace Blog.Application.Services.Site
             if (key.Equals(SiteConfigKeys.ContentBackground, StringComparison.OrdinalIgnoreCase))
                 return MediaPath.ValidateJsonList(value, "内容背景图");
 
+            if (key.Equals(SiteConfigKeys.SiteDescription, StringComparison.OrdinalIgnoreCase))
+            {
+                FieldLimits.EnsureLength(value, FieldLimits.SiteDescription, "站点描述");
+                return value.Trim();
+            }
+
+            if (key.Equals(SiteConfigKeys.SiteDefaultOgImage, StringComparison.OrdinalIgnoreCase))
+                return MediaPath.Validate(value, "站点默认 OG 图");
+
+            if (key.Equals(SiteConfigKeys.SiteVerificationGoogle, StringComparison.OrdinalIgnoreCase))
+                return ValidateVerificationCode(value, "Google 站长验证码");
+
+            if (key.Equals(SiteConfigKeys.SiteVerificationBing, StringComparison.OrdinalIgnoreCase))
+                return ValidateVerificationCode(value, "Bing 站长验证码");
+
+            if (key.Equals(SiteConfigKeys.SiteVerificationBaidu, StringComparison.OrdinalIgnoreCase))
+                return ValidateVerificationCode(value, "百度站长验证码");
+
             return value;
+        }
+
+        private static string ValidateVerificationCode(string value, string fieldName)
+        {
+            FieldLimits.EnsureLength(value, FieldLimits.SiteVerificationCode, fieldName);
+            return value.Trim();
         }
 
         public async Task<List<SocialLinkDto>> GetSocialLinksAsync(bool includeHidden = false, CancellationToken cancellationToken = default)

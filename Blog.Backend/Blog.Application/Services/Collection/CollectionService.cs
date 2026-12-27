@@ -176,6 +176,7 @@ namespace Blog.Application.Services.Collection
             Task.WhenAll(
                 _cache.RemoveAsync(CacheKeys.Collections, cancellationToken),
                 _cache.RemoveAsync(CacheKeys.CollectionsAll, cancellationToken),
+                _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken),
                 _cache.RemoveByPrefixAsync(CacheKeys.PostsPrefix, cancellationToken));
 
         private static CollectionDto ToDto(CollectionEntity c, int postCount) =>
