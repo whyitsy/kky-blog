@@ -190,4 +190,5 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |
 | 公网访问不到 | 设计如此：容器只监听 `127.0.0.1:8080`，对外必须经 Caddy（`deploy.sh https <域名>`） |
 | 镜像拉不下来 | GHCR package 还是私有（改成 public），或 sha 写短了/不存在（用完整 sha） |
+| 自动部署日志卡在「从 GHCR 拉取」并报 `Run Command Timeout` | SSH action 默认 `command_timeout: 10m`，首次拉取三个镜像（约 275 MiB）在慢网络上可能超过 10m（v0.7.0 已遇到）。工作流现设为 SSH 30m、部署作业 45m。仍超时的话：先确认服务器没有仍在运行的 `deploy.sh`，再 `cd /opt/blog && nohup bash tools/deploy/deploy.sh update <完整sha> >/tmp/deploy-<sha>.log 2>&1 &`，用 `tail -f` 跟踪；已下载的镜像层会被 Docker 缓存复用。`update` 先 pull 成功才改 `.env` 和切容器，失败时线上仍是旧版本；若个别层反复卡住，可先单独 `docker pull` 三个镜像，再执行 `deploy.sh update` |
 | ⚠️ 不要用 `docker compose up -d`（不带 prod 覆盖）更新 | 会按基础文件把容器换回本机构建的 `blog-webapi:local` —— 看起来成功，实际是旧镜像 |
