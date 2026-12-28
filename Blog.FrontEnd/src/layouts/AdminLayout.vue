@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { RouterLink, RouterView, useRoute, useRouter } from 'vue-router'
 import { useSiteStore } from '@/stores/site'
 import { useAuthStore } from '@/stores/auth'
@@ -13,10 +13,7 @@ import {
   normalizeAdminNavPrefs,
   orderedAdminNavItems,
   reorderAdminNav,
-  resetAdminNavPrefs,
   saveAdminNavPrefs,
-  setHidden,
-  visibleAdminNavItems,
   type AdminNavPrefs,
   type AdminNavStorage,
 } from '@/utils/adminNavPreferences'
@@ -49,27 +46,20 @@ function getNavStorage(): AdminNavStorage | null {
   }
 }
 
-// ---------------- 侧栏顺序与显示/隐藏 ----------------
+// ---------------- 侧栏顺序（拖拽手柄 / 键盘方向键） ----------------
 // 首次进入后台时同步读取（AdminLayout 只在浏览器端渲染；SSR 不渲染后台路由）。
-// 无配置/坏配置由 loadAdminNavPrefs 兜底为默认顺序 + 全部显示。
+// 无配置/坏配置由 loadAdminNavPrefs 兜底为默认顺序；旧的 v1 hidden 会被忽略（不再隐藏任何入口）。
 const navPrefs = ref<AdminNavPrefs>(loadAdminNavPrefs(getNavStorage()))
-const visibleNavItems = computed(() => visibleAdminNavItems(navPrefs.value))
-const allNavItems = computed(() => orderedAdminNavItems(navPrefs.value))
-const hiddenSet = computed(() => new Set(navPrefs.value.hidden))
-const orderIndex = computed(() => new Map(allNavItems.value.map((item, index) => [item.to, index])))
-const settingsOpen = ref(false)
-const settingsPanel = ref<HTMLElement | null>(null)
-const settingsTrigger = ref<HTMLButtonElement | null>(null)
-const settingsNotice = ref('')
+const navItems = computed(() => orderedAdminNavItems(navPrefs.value))
 
 function applyNavPrefs(next: AdminNavPrefs) {
   const normalized = normalizeAdminNavPrefs(next)
   navPrefs.value = normalized
-  // 每次修改都整体规范化后写回，避免并行/快速操作把某个导航项丢掉
+  // 每次修改都整体规范化后写回，避免快速操作把某个导航项丢掉
   saveAdminNavPrefs(getNavStorage(), normalized)
 }
 
-// 高亮与标题继续基于完整 ADMIN_NAV_ITEMS（不受隐藏/重排影响）：
+// 高亮与标题始终基于完整 ADMIN_NAV_ITEMS：
 // 用「最长匹配」决定高亮与标题：/admin 是前缀项，否则访问 /admin/profile 会被 /admin 抢先命中
 const currentItem = computed(() => {
   const matched = ADMIN_NAV_ITEMS.filter((item) => isAdminNavActive(item, route.path))
@@ -78,12 +68,21 @@ const currentItem = computed(() => {
 
 const currentTitle = computed(() => resolveAdminTitle(route.path))
 
-// ---------------- 拖拽排序 ----------------
+// ---------------- 拖拽排序（仅拖拽手柄可发起；支持鼠标与触摸指针） ----------------
 type DropPosition = 'before' | 'after'
+
+interface PointerDragState {
+  fromTo: string
+  pointerId: number
+  startX: number
+  startY: number
+  moved: boolean
+}
 
 const draggingTo = ref<string | null>(null)
 const dropTargetTo = ref<string | null>(null)
 const dropPosition = ref<DropPosition>('before')
+let pointerDrag: PointerDragState | null = null
 // 拖拽结束后浏览器仍可能补发一次 click；在短时间内拦掉，避免误触路由跳转
 let suppressClick = false
 let suppressTimer: ReturnType<typeof setTimeout> | null = null
@@ -102,149 +101,149 @@ function scheduleClickSuppressReset() {
   }, 150)
 }
 
-/** 计算插入到目标的 before/after：竖向列表看 Y，横向 tab（移动端侧栏）看 X */
-function computeDropPosition(target: EventTarget | null, event: DragEvent): DropPosition {
-  const el = target as HTMLElement | null
-  const rect = el?.getBoundingClientRect()
-  if (!rect) return 'before'
-
-  const parent = el?.parentElement
+/** 依据指针在目标项内的位置判断落在前面还是后面；竖向侧栏看 Y，手机横向 tab 看 X */
+function dropPositionFromTarget(target: HTMLElement, clientX: number, clientY: number): DropPosition {
+  const parent = target.parentElement
   let horizontal = false
   if (parent) {
     const style = window.getComputedStyle(parent)
     horizontal = style.display.includes('flex') && style.flexDirection.startsWith('row')
   }
-  if (horizontal) {
-    return event.clientX < rect.left + rect.width / 2 ? 'before' : 'after'
-  }
-  return event.clientY < rect.top + rect.height / 2 ? 'before' : 'after'
+  const rect = target.getBoundingClientRect()
+  if (horizontal) return clientX < rect.left + rect.width / 2 ? 'before' : 'after'
+  return clientY < rect.top + rect.height / 2 ? 'before' : 'after'
 }
 
 function isDropTarget(item: AdminNavItem): boolean {
   return draggingTo.value !== null && dropTargetTo.value === item.to
 }
 
-function onItemDragStart(item: AdminNavItem, event: DragEvent) {
+function dragTargetAt(clientX: number, clientY: number): { to: string; position: DropPosition } | null {
+  if (!pointerDrag) return null
+  const element = document.elementFromPoint(clientX, clientY) as HTMLElement | null
+  const target = element?.closest('.admin-nav .nav-item') as HTMLElement | null
+  const to = target?.dataset.navTo
+  if (!target || !to || to === pointerDrag.fromTo) return null
+  return { to, position: dropPositionFromTarget(target, clientX, clientY) }
+}
+
+function removeDragListeners() {
+  window.removeEventListener('pointermove', onDragPointerMove)
+  window.removeEventListener('pointerup', onDragPointerUp)
+  window.removeEventListener('pointercancel', onDragPointerCancel)
+}
+
+function onHandlePointerDown(item: AdminNavItem, event: PointerEvent) {
+  if (pointerDrag) return
+  if (event.pointerType === 'mouse' && event.button !== 0) return
+
   suppressClick = false
+  pointerDrag = {
+    fromTo: item.to,
+    pointerId: event.pointerId,
+    startX: event.clientX,
+    startY: event.clientY,
+    moved: false,
+  }
   draggingTo.value = item.to
   dropTargetTo.value = null
   dropPosition.value = 'before'
-  if (event.dataTransfer) {
-    event.dataTransfer.effectAllowed = 'move'
-    // Firefox 要求 dragstart 至少写入一次数据，拖拽才会真正开始
-    event.dataTransfer.setData('text/plain', item.to)
+  // 避免按下手柄时选中文本/触发页面滚动（手柄本身还有 touch-action: none）
+  event.preventDefault()
+  const handle = event.currentTarget as HTMLElement | null
+  handle?.focus?.()
+  try {
+    handle?.setPointerCapture?.(event.pointerId)
+  } catch {
+    /* 某些环境不支持 pointer capture；window 监听仍能完成拖拽 */
   }
+  window.addEventListener('pointermove', onDragPointerMove, { passive: false })
+  window.addEventListener('pointerup', onDragPointerUp)
+  window.addEventListener('pointercancel', onDragPointerCancel)
 }
 
-function onItemDragOver(item: AdminNavItem, event: DragEvent) {
-  // 只接管由导航项发起的拖拽；外部文本/链接仍走浏览器默认行为
-  if (!draggingTo.value) return
+function onDragPointerMove(event: PointerEvent) {
+  if (!pointerDrag || event.pointerId !== pointerDrag.pointerId) return
+  if (!pointerDrag.moved) {
+    const dx = event.clientX - pointerDrag.startX
+    const dy = event.clientY - pointerDrag.startY
+    if (Math.hypot(dx, dy) < 4) return
+    pointerDrag.moved = true
+  }
   event.preventDefault()
-  if (event.dataTransfer) event.dataTransfer.dropEffect = 'move'
-  if (draggingTo.value === item.to) {
+  const target = dragTargetAt(event.clientX, event.clientY)
+  if (!target) {
     dropTargetTo.value = null
     return
   }
-  dropTargetTo.value = item.to
-  dropPosition.value = computeDropPosition(event.currentTarget, event)
+  dropTargetTo.value = target.to
+  dropPosition.value = target.position
 }
 
-function onItemDrop(item: AdminNavItem, event: DragEvent) {
-  if (!draggingTo.value) return
-  event.preventDefault()
-  const fromTo = draggingTo.value
-  const position = computeDropPosition(event.currentTarget, event)
-  if (fromTo !== item.to) {
-    applyNavPrefs(reorderAdminNav(navPrefs.value, fromTo, item.to, position))
+function finishPointerDrag(cancel: boolean) {
+  if (!pointerDrag) return
+  const { fromTo, moved } = pointerDrag
+  const targetTo = dropTargetTo.value
+  const position = dropPosition.value
+  pointerDrag = null
+  removeDragListeners()
+  if (!cancel && moved && targetTo && targetTo !== fromTo) {
+    applyNavPrefs(reorderAdminNav(navPrefs.value, fromTo, targetTo, position))
   }
-  suppressClick = true
-  scheduleClickSuppressReset()
-  clearDragState()
-}
-
-function onItemDragEnd() {
-  if (draggingTo.value) {
-    // 取消拖拽（Esc/拖到空白处）后也可能补发 click，同样短暂拦截
+  if (moved) {
     suppressClick = true
     scheduleClickSuppressReset()
   }
   clearDragState()
 }
 
-/** 用捕获阶段拦截：确保先于 RouterLink 自身的点击导航处理执行 */
+function onDragPointerUp(event: PointerEvent) {
+  if (!pointerDrag || event.pointerId !== pointerDrag.pointerId) return
+  event.preventDefault()
+  finishPointerDrag(false)
+}
+
+function onDragPointerCancel(event: PointerEvent) {
+  if (!pointerDrag || event.pointerId !== pointerDrag.pointerId) return
+  finishPointerDrag(true)
+}
+
+/** 键盘无障碍：手柄聚焦后按 ↑/↓ 上下移动一项（触屏用户则拖拽手柄） */
+function onHandleKeydown(item: AdminNavItem, event: KeyboardEvent) {
+  if (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') return
+  event.preventDefault()
+  applyNavPrefs(moveAdminNavItem(navPrefs.value, item.to, event.key === 'ArrowUp' ? -1 : 1))
+}
+
+/** 用捕获阶段拦截拖拽结束后可能补发的 click，确保不会误触路由跳转 */
 function onNavLinkClick(event: MouseEvent) {
   if (!suppressClick) return
   event.preventDefault()
   event.stopPropagation()
 }
 
-// ---------------- 导航设置面板 ----------------
-async function openSettings() {
-  settingsOpen.value = true
-  settingsNotice.value = ''
-  await nextTick()
-  settingsPanel.value?.focus()
-}
-
-function closeSettings(options: { restoreFocus?: boolean } = {}) {
-  if (!settingsOpen.value) return
-  settingsOpen.value = false
-  settingsNotice.value = ''
-  if (options.restoreFocus) {
-    void nextTick(() => settingsTrigger.value?.focus())
-  }
-}
-
-function toggleSettings() {
-  if (settingsOpen.value) closeSettings({ restoreFocus: true })
-  else void openSettings()
-}
-
-function onToggleVisible(item: AdminNavItem, event: Event) {
-  const input = event.target as HTMLInputElement | null
-  if (!input) return
-  applyNavPrefs(setHidden(navPrefs.value, item.to, !input.checked))
-}
-
-function onMove(item: AdminNavItem, delta: -1 | 1) {
-  applyNavPrefs(moveAdminNavItem(navPrefs.value, item.to, delta))
-}
-
-function onResetNav() {
-  applyNavPrefs(resetAdminNavPrefs())
-  settingsNotice.value = '已恢复默认顺序并显示全部入口'
-}
-
-function onGlobalKeydown(event: KeyboardEvent) {
-  if (event.key === 'Escape' && settingsOpen.value) {
-    closeSettings({ restoreFocus: true })
-  }
+function onHandleClick(event: MouseEvent) {
+  // 手柄只用于拖拽/方向键排序；点击不导航
+  event.preventDefault()
+  event.stopPropagation()
 }
 
 function onStorage(event: StorageEvent) {
   if (event.key !== null && event.key !== ADMIN_NAV_PREFS_STORAGE_KEY) return
-  // 其它标签页修改了偏好：同步过来，避免并行操作后两边显示不一致
+  // 其它标签页修改了顺序：同步过来，避免并行操作后两边显示不一致
   navPrefs.value = loadAdminNavPrefs(getNavStorage())
 }
 
-// 路由切换时收起面板（从侧栏进入其它页面后不遮挡内容）
-watch(
-  () => route.fullPath,
-  () => {
-    if (settingsOpen.value) closeSettings()
-  },
-)
-
 onMounted(() => {
   if (typeof window === 'undefined') return
-  window.addEventListener('keydown', onGlobalKeydown)
   window.addEventListener('storage', onStorage)
 })
 
 onBeforeUnmount(() => {
   if (suppressTimer !== null) clearTimeout(suppressTimer)
+  removeDragListeners()
+  pointerDrag = null
   if (typeof window === 'undefined') return
-  window.removeEventListener('keydown', onGlobalKeydown)
   window.removeEventListener('storage', onStorage)
 })
 </script>
@@ -263,54 +262,49 @@ onBeforeUnmount(() => {
       </RouterLink>
 
       <nav class="admin-nav" aria-label="后台导航">
-        <!-- 导航项支持拖拽排序（鼠标）；触屏/键盘请在「导航设置」里用上移/下移 -->
-        <RouterLink
-          v-for="item in visibleNavItems"
+        <div
+          v-for="item in navItems"
           :key="item.to"
-          :to="item.to"
-          class="console-nav-item"
+          class="console-nav-item nav-item"
           :class="{
             active: currentItem?.to === item.to,
             'nav-dragging': draggingTo === item.to,
             'drop-before': isDropTarget(item) && dropPosition === 'before',
             'drop-after': isDropTarget(item) && dropPosition === 'after',
           }"
-          draggable="true"
-          :title="`拖拽调整「${item.label}」的顺序`"
-          @dragstart="onItemDragStart(item, $event)"
-          @dragover="onItemDragOver(item, $event)"
-          @drop="onItemDrop(item, $event)"
-          @dragend="onItemDragEnd"
+          :data-nav-to="item.to"
           @click.capture="onNavLinkClick"
         >
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path :d="item.icon" />
-          </svg>
-          <span>{{ item.label }}</span>
-        </RouterLink>
-        <p v-if="!visibleNavItems.length" class="hint nav-empty">
-          侧栏入口已全部隐藏，可在下方「导航设置」中重新显示。
-        </p>
+          <RouterLink :to="item.to" class="nav-item-link">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path :d="item.icon" />
+            </svg>
+            <span>{{ item.label }}</span>
+          </RouterLink>
+          <!-- 只有右侧手柄可发起拖拽；链接本身正常点击导航。键盘聚焦手柄后可用 ↑/↓ 移动一项。 -->
+          <button
+            type="button"
+            class="nav-drag-handle"
+            :aria-label="`拖拽调整「${item.label}」的顺序（也可按上下方向键）`"
+            :title="`按住拖拽调整「${item.label}」的顺序`"
+            @pointerdown="onHandlePointerDown(item, $event)"
+            @keydown="onHandleKeydown(item, $event)"
+            @click="onHandleClick"
+          >
+            <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
+              <circle cx="9" cy="6" r="1.6" />
+              <circle cx="15" cy="6" r="1.6" />
+              <circle cx="9" cy="12" r="1.6" />
+              <circle cx="15" cy="12" r="1.6" />
+              <circle cx="9" cy="18" r="1.6" />
+              <circle cx="15" cy="18" r="1.6" />
+            </svg>
+          </button>
+        </div>
       </nav>
 
       <div class="side-footer">
-        <button
-          ref="settingsTrigger"
-          type="button"
-          class="console-nav-item back-link nav-settings-trigger"
-          :class="{ active: settingsOpen }"
-          aria-haspopup="dialog"
-          :aria-expanded="settingsOpen"
-          aria-controls="admin-nav-settings-panel"
-          aria-label="导航设置：自定义侧栏入口显示与顺序"
-          @click="toggleSettings"
-        >
-          <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M21 4h-7M10 4H3M21 12h-9M8 12H3M21 20h-5M12 20H3M14 2v4M8 10v4M16 18v4" />
-          </svg>
-          导航设置
-        </button>
-        <span class="label side-footer-label">快捷入口</span>
+      <span class="label side-footer-label">快捷入口</span>
         <button class="console-nav-item back-link" @click="router.push('/me')">
           <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M12 20h9M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z" />
@@ -347,130 +341,6 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
-    <!-- 导航设置：Teleport 到 body，避免被侧栏的 sticky/overflow 裁切；
-         桌面端贴近左下角“快捷入口”，手机端变为底部抽屉。 -->
-    <Teleport v-if="settingsOpen" to="body">
-      <div class="nav-settings-backdrop" @click.self="closeSettings({ restoreFocus: true })">
-        <section
-          id="admin-nav-settings-panel"
-          ref="settingsPanel"
-          class="panel nav-settings-panel"
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="admin-nav-settings-title"
-          tabindex="-1"
-        >
-          <header class="nav-settings-head">
-            <div class="nav-settings-heading">
-              <h2 id="admin-nav-settings-title" class="panel-title">导航设置</h2>
-              <p class="hint">
-                拖拽或上下移动调整顺序；隐藏只会从侧栏移除入口，页面仍可访问，顶部标题与高亮不受影响。
-                设置仅保存在当前浏览器。
-              </p>
-            </div>
-            <button
-              type="button"
-              class="btn btn-sm btn-icon btn-ghost"
-              aria-label="关闭导航设置"
-              title="关闭"
-              @click="closeSettings({ restoreFocus: true })"
-            >
-              ×
-            </button>
-          </header>
-
-          <ul class="nav-settings-list" aria-label="侧栏导航入口">
-            <li
-              v-for="item in allNavItems"
-              :key="item.to"
-              class="nav-setting-row"
-              :class="{
-                'is-hidden': hiddenSet.has(item.to),
-                'nav-dragging': draggingTo === item.to,
-                'drop-before': isDropTarget(item) && dropPosition === 'before',
-                'drop-after': isDropTarget(item) && dropPosition === 'after',
-              }"
-              @dragover="onItemDragOver(item, $event)"
-              @drop="onItemDrop(item, $event)"
-            >
-              <span
-                class="nav-setting-handle"
-                draggable="true"
-                aria-hidden="true"
-                title="按住拖拽调整顺序"
-                @dragstart="onItemDragStart(item, $event)"
-                @dragend="onItemDragEnd"
-              >
-                <svg viewBox="0 0 24 24" width="14" height="14" fill="currentColor" aria-hidden="true">
-                  <circle cx="9" cy="6" r="1.6" />
-                  <circle cx="15" cy="6" r="1.6" />
-                  <circle cx="9" cy="12" r="1.6" />
-                  <circle cx="15" cy="12" r="1.6" />
-                  <circle cx="9" cy="18" r="1.6" />
-                  <circle cx="15" cy="18" r="1.6" />
-                </svg>
-              </span>
-
-              <span class="nav-setting-name">
-                <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                  <path :d="item.icon" />
-                </svg>
-                <span class="nav-setting-label">{{ item.label }}</span>
-                <span v-if="hiddenSet.has(item.to)" class="badge">已隐藏</span>
-              </span>
-
-              <label
-                class="switch nav-setting-switch"
-                :title="hiddenSet.has(item.to) ? `在侧栏显示${item.label}` : `在侧栏隐藏${item.label}`"
-              >
-                <input
-                  type="checkbox"
-                  role="switch"
-                  :checked="!hiddenSet.has(item.to)"
-                  :aria-label="`在侧栏显示${item.label}`"
-                  @change="onToggleVisible(item, $event)"
-                />
-              </label>
-
-              <span class="nav-setting-order">
-                <button
-                  type="button"
-                  class="btn btn-sm btn-icon btn-ghost"
-                  :disabled="orderIndex.get(item.to) === 0"
-                  :aria-label="`上移${item.label}`"
-                  title="上移"
-                  @click="onMove(item, -1)"
-                >
-                  ↑
-                </button>
-                <button
-                  type="button"
-                  class="btn btn-sm btn-icon btn-ghost"
-                  :disabled="orderIndex.get(item.to) === allNavItems.length - 1"
-                  :aria-label="`下移${item.label}`"
-                  title="下移"
-                  @click="onMove(item, 1)"
-                >
-                  ↓
-                </button>
-              </span>
-            </li>
-          </ul>
-
-          <footer class="nav-settings-foot">
-            <p class="hint nav-settings-note" aria-live="polite">
-              {{ settingsNotice || '仅保存在当前浏览器，仅影响侧栏入口' }}
-            </p>
-            <div class="nav-settings-actions">
-              <button type="button" class="btn btn-sm btn-ghost" @click="onResetNav">恢复默认</button>
-              <button type="button" class="btn btn-sm btn-primary" @click="closeSettings({ restoreFocus: true })">
-                完成
-              </button>
-            </div>
-          </footer>
-        </section>
-      </div>
-    </Teleport>
 
     <ThemeSwitcher />
   </div>
@@ -545,12 +415,61 @@ onBeforeUnmount(() => {
   flex: 1;
 }
 
-/* 导航项整行可拖拽；用 grab 光标提示，拖拽中显示插入位置 */
-.admin-nav .console-nav-item {
-  cursor: grab;
+/* 导航项由「链接 + 拖拽手柄」组成：整行仍由链接点击导航，手柄只负责排序（不再有导航设置面板）。 */
+.admin-nav .nav-item {
+  gap: var(--space-1);
+  padding-right: var(--space-2);
+  user-select: none;
 }
-.admin-nav .console-nav-item:active {
+.nav-item-link {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-3);
+  color: inherit;
+  text-decoration: none;
+}
+.nav-item-link > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.nav-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  width: 24px;
+  height: 28px;
+  margin: 0;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  color: var(--text-subtle);
+  opacity: 0.55;
+  cursor: grab;
+  touch-action: none;
+  transition:
+    opacity var(--transition-fast),
+    color var(--transition-fast),
+    background var(--transition-fast);
+}
+.nav-drag-handle:hover,
+.nav-item:hover .nav-drag-handle,
+.nav-drag-handle:focus-visible {
+  opacity: 1;
+  color: var(--text-default);
+  background: var(--bg-sunken);
+}
+.nav-drag-handle:active {
   cursor: grabbing;
+}
+.nav-drag-handle:focus-visible {
+  outline: 2px solid var(--brand-500);
+  outline-offset: 1px;
 }
 .console-nav-item.nav-dragging {
   opacity: 0.45;
@@ -562,10 +481,6 @@ onBeforeUnmount(() => {
 .console-nav-item.drop-after {
   background: color-mix(in srgb, var(--brand-500) 8%, transparent);
   box-shadow: inset 0 -3px 0 0 var(--brand-500);
-}
-.nav-empty {
-  padding: var(--space-2) var(--space-3);
-  line-height: 1.6;
 }
 
 .side-footer {
@@ -640,165 +555,6 @@ onBeforeUnmount(() => {
   min-width: 0;
 }
 
-/* ---------- 导航设置面板 ---------- */
-.nav-settings-backdrop {
-  position: fixed;
-  inset: 0;
-  /* 模态设置面板需盖过右下角主题切换悬浮球（--z-toast），手机底部抽屉的“完成”才不会被挡住；
-     仍低于全局路由进度条（--z-progress）。 */
-  z-index: calc(var(--z-toast) + 1);
-  display: flex;
-  align-items: flex-end;
-  justify-content: flex-start;
-  padding: var(--space-4);
-  background: var(--bg-overlay);
-}
-
-.nav-settings-panel {
-  width: min(400px, 100%);
-  max-height: min(78vh, 660px);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-lg);
-  outline: none;
-  overflow: hidden;
-}
-
-.nav-settings-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-3);
-  flex-shrink: 0;
-}
-.nav-settings-heading {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-width: 0;
-}
-.nav-settings-heading .hint {
-  line-height: 1.6;
-}
-.nav-settings-head > .btn {
-  flex-shrink: 0;
-}
-
-.nav-settings-list {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  flex: 1 1 auto;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-.nav-setting-row {
-  position: relative;
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: var(--space-2);
-  padding: var(--space-2);
-  border-radius: var(--radius-sm);
-}
-.nav-setting-row:hover {
-  background: var(--bg-raised);
-}
-.nav-setting-row.nav-dragging {
-  opacity: 0.45;
-}
-.nav-setting-row.drop-before {
-  box-shadow: inset 0 3px 0 0 var(--brand-500);
-}
-.nav-setting-row.drop-after {
-  box-shadow: inset 0 -3px 0 0 var(--brand-500);
-}
-.nav-setting-row.is-hidden .nav-setting-name {
-  color: var(--text-subtle);
-}
-
-.nav-setting-handle {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 22px;
-  height: 30px;
-  flex-shrink: 0;
-  color: var(--text-subtle);
-  border-radius: var(--radius-xs);
-  cursor: grab;
-  user-select: none;
-}
-.nav-setting-handle:hover {
-  color: var(--text-default);
-  background: var(--bg-sunken);
-}
-.nav-setting-handle:active {
-  cursor: grabbing;
-}
-
-.nav-setting-name {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px var(--space-2);
-  min-width: 0;
-  color: var(--text-default);
-  font: var(--text-body-sm);
-}
-.nav-setting-name svg {
-  flex-shrink: 0;
-  color: var(--text-muted);
-}
-.nav-setting-label {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.nav-setting-name .badge {
-  flex-shrink: 0;
-}
-
-.nav-setting-switch {
-  flex-shrink: 0;
-}
-
-.nav-setting-order {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  flex-shrink: 0;
-}
-.nav-setting-order .btn {
-  width: 32px;
-  min-height: 32px;
-  padding: 0;
-}
-
-.nav-settings-foot {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  flex-shrink: 0;
-  padding-top: var(--space-3);
-  border-top: 1px solid var(--border-subtle);
-}
-.nav-settings-note {
-  min-height: 1.2em;
-  line-height: 1.5;
-}
-.nav-settings-actions {
-  display: flex;
-  align-items: center;
-  justify-content: flex-end;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-
 /* ---------- 窄屏：侧边栏折叠为横向滚动 tab ---------- */
 @media (max-width: 880px) {
   .admin-shell {
@@ -849,7 +605,7 @@ onBeforeUnmount(() => {
   .admin-nav .console-nav-item.drop-after {
     box-shadow: inset -3px 0 0 0 var(--brand-500);
   }
-  /* 快捷入口（含导航设置）在窄屏拼成横向一组，跟随侧栏横向滚动 */
+  /* 快捷入口在窄屏拼成横向一组，跟随侧栏横向滚动 */
   .side-footer {
     flex-direction: row;
     align-items: center;
@@ -877,20 +633,4 @@ onBeforeUnmount(() => {
   }
 }
 
-/* 手机：导航设置面板改为底部抽屉，宽度跟随视口，不横向溢出 */
-@media (max-width: 640px) {
-  .nav-settings-backdrop {
-    padding: 0;
-  }
-  .nav-settings-panel {
-    width: 100%;
-    max-height: 84vh;
-    max-height: 84dvh;
-    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  }
-  .nav-setting-order .btn {
-    width: 34px;
-    min-height: 34px;
-  }
-}
 </style>
