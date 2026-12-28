@@ -54,6 +54,41 @@ namespace Blog.WebApi.Controllers
             return ApiResponse<CollectionDetailDto>.Ok(detail);
         }
 
+        /// <summary>
+        /// 专栏列表分页（公开只读）：只返回已发布专栏，排序与现有列表一致。
+        /// pageSize 默认 12，最大 50（page/pageSize 归一化在服务层完成）。
+        /// </summary>
+        [HttpGet("paged")]
+        public async Task<ApiResponse<PagedResult<CollectionDto>>> GetPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 12,
+            CancellationToken cancellationToken = default)
+        {
+            var result = await _collections.GetPagedAsync(page, pageSize, cancellationToken);
+            return ApiResponse<PagedResult<CollectionDto>>.Ok(result);
+        }
+
+        /// <summary>
+        /// 专栏详情分页（公开只读）：专栏元数据 + 该专栏下已发布文章的分页结果。
+        /// 未发布专栏对非管理员表现为不存在（404），与 {slug} 详情保持一致。
+        /// </summary>
+        [HttpGet("{slug}/paged")]
+        public async Task<ApiResponse<CollectionDetailPagedDto>> GetBySlugPaged(
+            string slug,
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 12,
+            CancellationToken cancellationToken = default)
+        {
+            var detail = await _collections.GetBySlugPagedAsync(slug, page, pageSize, cancellationToken)
+                ?? throw new BusinessException("专栏不存在", ErrorCodes.NotFound);
+
+            // 未发布的专栏对外表现为不存在，避免通过状态码探测
+            if (!detail.Collection.IsPublished && !IsAdmin())
+                throw new BusinessException("专栏不存在", ErrorCodes.NotFound);
+
+            return ApiResponse<CollectionDetailPagedDto>.Ok(detail);
+        }
+
         [HttpPost]
         [Authorize(Policy = "AdminOnly")]
         public async Task<ApiResponse<CollectionDto>> Create(

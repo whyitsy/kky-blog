@@ -105,6 +105,20 @@ namespace Blog.WebApi.Controllers
             return ApiResponse<List<ArchiveGroupDto>>.Ok(archives);
         }
 
+        /// <summary>
+        /// 归档分页（公开只读）：按月份组分页，一页包含若干个月份组。
+        /// pageSize 默认 6，范围 1~24（归一化在服务层完成）。
+        /// </summary>
+        [HttpGet("archives/paged")]
+        public async Task<ApiResponse<ArchivePageDto>> GetArchivesPaged(
+            [FromQuery] int page = 1,
+            [FromQuery] int pageSize = 6,
+            CancellationToken cancellationToken = default)
+        {
+            var archives = await _posts.GetArchivesPagedAsync(page, pageSize, cancellationToken);
+            return ApiResponse<ArchivePageDto>.Ok(archives);
+        }
+
         /// <summary>搜索接口（keyword 模糊匹配标题 / 摘要 / 内容）</summary>
         [HttpGet("search")]
         public async Task<ApiResponse<PagedResult<PostCardDto>>> Search(

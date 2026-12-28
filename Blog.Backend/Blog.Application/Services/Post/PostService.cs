@@ -15,6 +15,8 @@ namespace Blog.Application.Services.Post
         private static readonly TimeSpan ListCacheTtl = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan DetailCacheTtl = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan ArchiveCacheTtl = TimeSpan.FromMinutes(30);
+        private const int ArchiveDefaultPageSize = 6;
+        private const int ArchiveMaxPageSize = 24;
 
         private readonly IPostQueryRepository _postQuery;
         private readonly IPostRepository _posts;
@@ -148,6 +150,19 @@ namespace Blog.Application.Services.Post
                 cancellationToken);
 
             return archives ?? [];
+        }
+
+        public Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            var normalizedPage = page < 1 ? 1 : page;
+            // 归档分页 pageSize：默认 6，最小 1，最大 24；< 1 按缺省处理，超过上限取上限。
+            var normalizedPageSize = pageSize < 1
+                ? ArchiveDefaultPageSize
+                : pageSize > ArchiveMaxPageSize ? ArchiveMaxPageSize : pageSize;
+
+            // 不做缓存：分组计数已下推到数据库按月聚合、仅取当前页文章；
+            // 不新增缓存键，文章发布/下线/删除后不会读到旧的归档分页结果。
+            return _postQuery.GetArchivesPagedAsync(normalizedPage, normalizedPageSize, cancellationToken);
         }
 
         public async Task<PostDetailDto> CreateAsync(CreatePostRequest request, CancellationToken cancellationToken = default)
