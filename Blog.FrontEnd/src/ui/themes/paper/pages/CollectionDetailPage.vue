@@ -4,6 +4,7 @@ import { RouterLink } from 'vue-router'
 import type { CollectionDetailPageModel } from '@/ui/contracts/pages'
 import { postPath } from '@/utils/seo'
 import PaperPageHead from '../components/PaperPageHead.vue'
+import PaperPager from '../components/PaperPager.vue'
 import { pad2, shortDate } from '../format'
 
 /**
@@ -57,15 +58,18 @@ function retry(): void {
         :subtitle="detail.description || '按顺序阅读这个系列。'"
       >
         <template #meta>
-          <span>{{ posts.length }} 篇 · 依序编入</span>
+          <span>{{ model.total }} 篇 · 依序编入</span>
         </template>
       </PaperPageHead>
 
-      <p v-if="!posts.length" class="pp-empty">该专栏还没有文章。</p>
+      <p v-if="!posts.length && model.total === 0" class="pp-empty">该专栏还没有文章。</p>
+      <p v-else-if="!posts.length" class="pp-empty">这一页没有文章，请通过下方分页返回前面的页码。</p>
 
       <ol v-else class="pp-reading-list">
         <li v-for="(post, index) in posts" :key="post.id" class="pp-reading-item">
-          <span class="pp-reading-num" aria-hidden="true">{{ pad2(index + 1) }}</span>
+          <span class="pp-reading-num" aria-hidden="true">
+            {{ pad2((model.page - 1) * model.pageSize + index + 1) }}
+          </span>
 
           <div class="pp-reading-main">
             <RouterLink
@@ -92,6 +96,12 @@ function retry(): void {
           >阅读 →</RouterLink>
         </li>
       </ol>
+
+      <PaperPager
+        :page="model.page"
+        :total-pages="model.totalPages"
+        :page-link="model.pageLink"
+      />
 
       <RouterLink to="/collections" class="pp-back">← 返回全部专栏</RouterLink>
     </template>

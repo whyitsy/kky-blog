@@ -1,13 +1,23 @@
 <script setup lang="ts">
+import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ArchivePageModel } from '@/ui/contracts/pages'
 import ArchiveSkeleton from '@/ui/components/skeleton/ArchiveSkeleton.vue'
+import LoadMoreSentinel from '@/ui/components/LoadMoreSentinel.vue'
 
 /**
  * 归档页：按年份/月份分组的时间轴。
  * 分组与日期格式化（dateLabel）已在数据控制器完成，页面只负责时间轴布局。
  */
-defineProps<{ model: ArchivePageModel }>()
+const props = defineProps<{ model: ArchivePageModel }>()
+
+/** 已加载文章数（仅统计已加载的年份/月份，不等于归档总数 total） */
+const loadedCount = computed(() =>
+  props.model.years.reduce(
+    (sum, year) => sum + year.months.reduce((monthSum, month) => monthSum + month.items.length, 0),
+    0,
+  ),
+)
 </script>
 
 <template>
@@ -52,6 +62,16 @@ defineProps<{ model: ArchivePageModel }>()
           </div>
         </section>
       </div>
+
+      <LoadMoreSentinel
+        v-if="!model.loading && model.total > 0"
+        :loading="model.loadingMore"
+        :has-more="model.hasMore"
+        :loaded="loadedCount"
+        :total="model.total"
+        :error="model.loadError"
+        @load="model.loadMore()"
+      />
     </div>
   </div>
 </template>

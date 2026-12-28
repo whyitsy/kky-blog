@@ -104,6 +104,18 @@ export function taxonomyPagePath(basePath: string, page: number): string {
   return buildPath(basePath, { page: page > 1 ? page : undefined })
 }
 
+/** 专栏列表页路径：第 1 页省略 `?page=`（`/collections` 或 `/collections?page=N`） */
+export function collectionListPath(page = 1): string {
+  return buildPath('/collections', { page: page > 1 ? page : undefined })
+}
+
+/** 专栏详情页路径：`/collections/{slug}`，第 1 页省略 `?page=`，带分页为 `?page=N` */
+export function collectionDetailPath(slug: string, page = 1): string {
+  return buildPath(`/collections/${encodeURIComponent(slug)}`, {
+    page: page > 1 ? page : undefined,
+  })
+}
+
 /**
  * 站内媒体地址白名单（与后端 `MediaPath.IsOwned` 同构）。
  * 空串合法 = 「未设置」；其余只接受 `/api/files/` 下的受限字符路径。

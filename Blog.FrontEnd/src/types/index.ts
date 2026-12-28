@@ -98,6 +98,21 @@ export interface ArchiveGroupDto {
   items: ArchiveItemDto[]
 }
 
+/**
+ * 归档分页响应（`GET /api/posts/archives/paged`）。
+ * 一页 = 若干个月份组（按年份降序 / 月份降序），只含已发布文章。
+ */
+export interface ArchivePageDto {
+  /** 全部已发布文章数（不是当前页文章数） */
+  totalPosts: number
+  /** 全部月份组数 */
+  totalGroups: number
+  page: number
+  pageSize: number
+  hasMore: boolean
+  groups: ArchiveGroupDto[]
+}
+
 /** 站点配置的 Key 常量，与后端 SiteConfigKeys 对齐 */
 export const SiteConfigKey = {
   SiteName: 'SiteName',
@@ -369,6 +384,15 @@ export interface CollectionPostItemDto {
 
 export interface CollectionDetailDto extends CollectionDto {
   posts: CollectionPostItemDto[]
+}
+
+/**
+ * 专栏详情分页响应（`GET /api/collections/{slug}/paged`）：
+ * 专栏元信息 + 当前页文章（按专栏内 SortOrder 升序，只含已发布文章）。
+ */
+export interface CollectionDetailPagedDto {
+  collection: CollectionDto
+  posts: PagedResult<CollectionPostItemDto>
 }
 
 export interface CollectionPayload {
