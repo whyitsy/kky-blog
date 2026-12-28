@@ -180,6 +180,8 @@ bash tools/deploy/deploy.sh status
 
 首次部署、回滚细节、排错对照表：[tools/deploy/README.md](tools/deploy/README.md)
 
+本地开发、整栈操作与服务器部署的完整清单（含当前状态快照）：[docs/部署手册.md](docs/部署手册.md)
+
 ---
 
 ## 6. 安全设计速览
@@ -228,6 +230,8 @@ bash tools/deploy/deploy.sh status
 
 | 文档 | 内容 |
 |---|---|
+| [docs/部署手册.md](docs/部署手册.md) | ⭐ 本地开发/整栈、服务器部署、发布、回滚与验收清单（含现状快照） |
+| [docs/阶段二交付说明.md](docs/阶段二交付说明.md) | 阶段二 SSR / SEO / 第一方统计改动、上线步骤与验证 |
 | [docs/项目介绍.md](docs/项目介绍.md) | ⭐ 项目介绍：架构、后端设计、安全、部署全流程（偏后端视角） |
 | [deploy/README.md](deploy/README.md) | PG 中文分词镜像选型、`chinese` 配置缺 `j,q` 的静默故障、本地整栈验证记录 |
 | [tools/deploy/README.md](tools/deploy/README.md) | 部署唯一入口的端到端流程、首次部署、回滚、排错 |
