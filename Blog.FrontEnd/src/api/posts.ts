@@ -19,6 +19,7 @@ export function getPosts(query: PostQuery): Promise<PagedResult<PostListItemDto>
     collectionId: query.collectionId,
     authorId: query.authorId,
     keyword: query.keyword,
+    published: query.published,
     includeUnpublished: query.includeUnpublished,
     mine: query.mine,
   })

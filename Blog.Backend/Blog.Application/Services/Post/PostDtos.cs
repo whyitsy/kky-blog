@@ -114,6 +114,16 @@ namespace Blog.Application.Services.Post
         public bool IncludeUnpublished { get; init; } = false;
 
         /// <summary>
+        /// 按发布状态筛选：true 只看已发布，false 只看草稿，null（默认）不按状态筛选。
+        ///
+        /// <para><b>安全语义</b>：它只是在 <see cref="IncludeUnpublished"/> 已决定的可见范围
+        /// <b>之内</b>再收窄，绝不会放宽范围。因此 <c>IncludeUnpublished=false</c> 时传
+        /// <c>Published=false</c> 会得到空集（「只已发布」与「只草稿」同时成立），
+        /// 匿名请求不会因此读到草稿。</para>
+        /// </summary>
+        public bool? Published { get; init; }
+
+        /// <summary>
         /// 仅返回「我创建的」文章（作者工作区用）。
         /// 由服务层根据当前登录用户填充后强制过滤；为 null 表示不过滤。
         /// </summary>

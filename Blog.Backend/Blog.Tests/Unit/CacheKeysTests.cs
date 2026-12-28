@@ -51,6 +51,44 @@ public sealed class CacheKeysTests
         Assert.NotEqual(CacheKeys.PostDetail(id), CacheKeys.PostDetailBySlug("hello-world"));
     }
 
+    /// <summary>
+    /// 列表键必须带发布状态维度，三种取值（不筛 / 已发布 / 草稿）互不相等。
+    ///
+    /// <para>守的是「筛选结果串缓存」这条不变量：修复前 <c>PostList</c> 没有
+    /// <c>Published</c> 维度，<c>published=true</c> 与 <c>published=false</c> 会落到同一个
+    /// 缓存键上（谁先查谁的结果被另一方读到）。新增 <c>:pub…</c> 段后，
+    /// 旧格式键（没有该段）也不会被新查询读到，旧缓存不混用。</para>
+    /// </summary>
+    [Fact]
+    public void 列表键包含发布状态维度_三种取值互不相同()
+    {
+        var all = CacheKeys.PostList(new PostQueryRequest());
+        var published = CacheKeys.PostList(new PostQueryRequest { Published = true });
+        var draft = CacheKeys.PostList(new PostQueryRequest { Published = false });
+
+        Assert.NotEqual(all, published);
+        Assert.NotEqual(all, draft);
+        Assert.NotEqual(published, draft);
+
+        // 缺省值用 - 占位，与其它维度一致；同时旧格式键（结尾是 :u…）不会再命中
+        Assert.EndsWith(":pub-", all);
+        Assert.EndsWith(":pub1", published);
+        Assert.EndsWith(":pub0", draft);
+    }
+
+    /// <summary>发布状态只是新增维度：其它维度相同的查询仍共享同一前缀，便于按前缀失效</summary>
+    [Fact]
+    public void 发布状态维度不影响按前缀失效()
+    {
+        var published = CacheKeys.PostList(new PostQueryRequest { Published = true });
+        var draft = CacheKeys.PostList(new PostQueryRequest { Published = false });
+
+        Assert.StartsWith(CacheKeys.PostsPrefix, published);
+        Assert.StartsWith(CacheKeys.PostsPrefix, draft);
+        Assert.Equal(published[..(published.LastIndexOf(":pub", StringComparison.Ordinal))],
+            draft[..(draft.LastIndexOf(":pub", StringComparison.Ordinal))]);
+    }
+
     /// <summary>sitemap/RSS/robots 键在 SEO 前缀下、版本段同源，且缓存键包含规范域名</summary>
     [Fact]
     public void Seo键在统一前缀下_版本同源_并区分规范域名()

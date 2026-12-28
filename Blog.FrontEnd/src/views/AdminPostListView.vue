@@ -1,11 +1,30 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { RouterLink } from 'vue-router'
 import { deletePost, getPostDetailReadonly, getPosts, publishPost } from '@/api/posts'
+import { getCategories } from '@/api/categories'
+import { getTags } from '@/api/tags'
+import { getCollections } from '@/api/collections'
+import { getAuthors } from '@/api/authors'
 import PostListRowSkeleton from '@/ui/components/skeleton/PostListRowSkeleton.vue'
-import type { PagedResult, PostListItemDto } from '@/types'
+import {
+  buildPostListQuery,
+  createPostListFilters,
+  hasActivePostFilters,
+  type PostListFilterState,
+} from '@/utils/postFilters'
+import type {
+  AuthorDto,
+  CategoryDto,
+  CollectionDto,
+  PagedResult,
+  PostListItemDto,
+  TagDto,
+} from '@/types'
 
 const PAGE_SIZE = 20
+/** 关键词输入防抖（毫秒）：停止输入后自动查询；按 Enter 立即查询 */
+const KEYWORD_DEBOUNCE_MS = 300
 
 const items = ref<PostListItemDto[]>([])
 const total = ref(0)
@@ -17,27 +36,138 @@ const busyId = ref<string | null>(null)
 /** 移动端卡片展开状态（桌面端无意义） */
 const expandedId = ref<string | null>(null)
 
+// ---------------------------------------------------------------- 筛选状态
+/** 已应用的筛选；下拉变更直接生效，关键词经防抖后才写入这里 */
+const filters = reactive<PostListFilterState>(createPostListFilters())
+/** 关键词输入框的即时值：与已应用值分开，避免每次按键都发请求 */
+const keywordInput = ref('')
+let keywordTimer: ReturnType<typeof setTimeout> | null = null
+
+/** 筛选项（并发请求、各自容错；失败不阻塞文章列表） */
+const categories = ref<CategoryDto[]>([])
+const tags = ref<TagDto[]>([])
+const collections = ref<CollectionDto[]>([])
+const authors = ref<AuthorDto[]>([])
+const optionsLoading = ref(false)
+const optionsError = ref('')
+
+const hasActiveFilters = computed(() => hasActivePostFilters(filters))
+/** 输入框里还有未提交的关键词时，重置按钮也可用 */
+const canResetFilters = computed(
+  () => hasActiveFilters.value || keywordInput.value.trim() !== '',
+)
+
+/** 请求序号：只接受最后一次请求的响应，旧响应不能覆盖新筛选/新页码的结果 */
+let requestSeq = 0
+
 async function load(targetPage = page.value) {
+  const seq = ++requestSeq
   loading.value = true
   errorMsg.value = ''
   try {
     const res: PagedResult<PostListItemDto> = await getPosts({
-      page: targetPage,
-      pageSize: PAGE_SIZE,
+      ...buildPostListQuery(filters, { page: targetPage, pageSize: PAGE_SIZE }),
+      // 后台列表始终在「含草稿」范围内查询；状态筛选只在该范围内收窄
       includeUnpublished: true,
     })
+    if (seq !== requestSeq) return
+    // 当前页因删除/筛选超出总页数（如删掉最后一页唯一一篇）时回退到最后一个有效页
+    if (
+      res.items.length === 0 &&
+      targetPage > 1 &&
+      res.totalPages > 0 &&
+      targetPage > res.totalPages
+    ) {
+      await load(res.totalPages)
+      return
+    }
     items.value = res.items
     total.value = res.total
     page.value = res.page
     totalPages.value = res.totalPages || 1
   } catch (e) {
+    // 旧请求的失败不能覆盖新请求的状态
+    if (seq !== requestSeq) return
     errorMsg.value = e instanceof Error ? e.message : '加载失败'
   } finally {
-    loading.value = false
+    if (seq === requestSeq) loading.value = false
   }
 }
 
-onMounted(() => load(1))
+/** 筛选变化：回到第 1 页（保留其余筛选） */
+function loadFromFirstPage() {
+  expandedId.value = null
+  void load(1)
+}
+
+function clearKeywordTimer() {
+  if (keywordTimer !== null) {
+    clearTimeout(keywordTimer)
+    keywordTimer = null
+  }
+}
+
+/** 立即应用关键词（Enter / 清空 / 防抖到期） */
+function applyKeywordNow() {
+  clearKeywordTimer()
+  const next = keywordInput.value.trim()
+  if (next === filters.keyword) return
+  filters.keyword = next
+  loadFromFirstPage()
+}
+
+// 关键词防抖 300ms；清空时立即生效（不必等 300ms 才恢复全部结果）
+watch(keywordInput, () => {
+  if (keywordInput.value.trim() === '') {
+    applyKeywordNow()
+    return
+  }
+  clearKeywordTimer()
+  keywordTimer = setTimeout(applyKeywordNow, KEYWORD_DEBOUNCE_MS)
+})
+
+onBeforeUnmount(clearKeywordTimer)
+
+function resetFilters() {
+  clearKeywordTimer()
+  keywordInput.value = ''
+  Object.assign(filters, createPostListFilters())
+  loadFromFirstPage()
+}
+
+/** 并发加载四个筛选维度；某个失败只提示该维度，其余筛选与文章列表照常可用 */
+async function loadOptions() {
+  optionsLoading.value = true
+  optionsError.value = ''
+  try {
+    const [categoryRes, tagRes, collectionRes, authorRes] = await Promise.allSettled([
+      getCategories(),
+      getTags(),
+      // 后台仅 Admin 可进；includeUnpublished=true 以包含未发布专栏（选项完整性）
+      getCollections(true),
+      getAuthors(),
+    ])
+    const failed: string[] = []
+    if (categoryRes.status === 'fulfilled') categories.value = categoryRes.value
+    else failed.push('分类')
+    if (tagRes.status === 'fulfilled') tags.value = tagRes.value
+    else failed.push('标签')
+    if (collectionRes.status === 'fulfilled') collections.value = collectionRes.value
+    else failed.push('专栏')
+    if (authorRes.status === 'fulfilled') authors.value = authorRes.value
+    else failed.push('作者')
+    if (failed.length) {
+      optionsError.value = `部分筛选项加载失败（${failed.join('、')}），可重试；不影响文章列表与其余筛选。`
+    }
+  } finally {
+    optionsLoading.value = false
+  }
+}
+
+onMounted(() => {
+  void loadOptions()
+  void load(1)
+})
 
 function fmtDate(iso: string | null) {
   return iso ? iso.replace('T', ' ').slice(0, 16) : ''
@@ -60,6 +190,7 @@ async function withVersion<T>(p: PostListItemDto, fn: (version: number) => Promi
     // 用只读端点取 version，避免「取一次就 +1」污染浏览量
     const detail = await getPostDetailReadonly(p.id)
     await fn(detail.version)
+    // 保持当前筛选与页码刷新；若当前页被删空，load 内会回退到最后一个有效页
     await load()
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : '操作失败'
@@ -89,9 +220,109 @@ const canNext = computed(() => page.value < totalPages.value)
 <template>
   <section class="admin-posts">
     <div class="toolbar">
-      <span class="toolbar-info">共 {{ total }} 篇（含草稿）</span>
+      <span class="toolbar-info">
+        <template v-if="hasActiveFilters">筛选结果：共 {{ total }} 篇（含草稿）</template>
+        <template v-else>共 {{ total }} 篇（含草稿）</template>
+      </span>
       <RouterLink to="/admin/posts/new" class="btn btn-primary">+ 新建文章</RouterLink>
     </div>
+
+    <!-- 筛选区：全部走服务端（关键词防抖 300ms + Enter 立即查询；下拉变更立即回到第 1 页） -->
+    <form class="filters panel" role="search" aria-label="文章筛选" @submit.prevent="applyKeywordNow">
+      <label class="field filter-keyword">
+        <span class="field-label">关键词</span>
+        <input
+          v-model="keywordInput"
+          class="input"
+          type="search"
+          name="keyword"
+          placeholder="搜索标题、摘要或正文"
+          autocomplete="off"
+          aria-label="关键词（标题、摘要、正文）"
+        />
+      </label>
+      <label class="field">
+        <span class="field-label">状态</span>
+        <select
+          v-model="filters.status"
+          class="select"
+          aria-label="发布状态筛选"
+          @change="loadFromFirstPage"
+        >
+          <option value="">全部</option>
+          <option value="published">已发布</option>
+          <option value="draft">草稿</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">分类</span>
+        <select
+          v-model="filters.categoryId"
+          class="select"
+          aria-label="分类筛选"
+          @change="loadFromFirstPage"
+        >
+          <option value="">全部分类</option>
+          <option v-for="c in categories" :key="c.id" :value="c.id">{{ c.name }}</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">标签</span>
+        <select
+          v-model="filters.tagId"
+          class="select"
+          aria-label="标签筛选"
+          @change="loadFromFirstPage"
+        >
+          <option value="">全部标签</option>
+          <option v-for="t in tags" :key="t.id" :value="t.id">{{ t.name }}</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">专栏</span>
+        <select
+          v-model="filters.collectionId"
+          class="select"
+          aria-label="专栏筛选"
+          @change="loadFromFirstPage"
+        >
+          <option value="">全部专栏</option>
+          <option v-for="c in collections" :key="c.id" :value="c.id">
+            {{ c.title }}{{ c.isPublished ? '' : '（未发布）' }}
+          </option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">作者</span>
+        <select
+          v-model="filters.authorId"
+          class="select"
+          aria-label="作者筛选"
+          @change="loadFromFirstPage"
+        >
+          <option value="">全部作者</option>
+          <option v-for="a in authors" :key="a.id" :value="a.id">{{ a.name }}</option>
+        </select>
+      </label>
+      <div class="filter-actions">
+        <button type="submit" class="btn btn-sm btn-ghost">搜索</button>
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          :disabled="!canResetFilters"
+          @click="resetFilters"
+        >
+          重置筛选
+        </button>
+      </div>
+    </form>
+
+    <p v-if="optionsError" class="banner banner-error filter-options-error" role="alert">
+      {{ optionsError }}
+      <button type="button" class="link" :disabled="optionsLoading" @click="loadOptions">
+        重试
+      </button>
+    </p>
 
     <p v-if="errorMsg" class="banner banner-error">{{ errorMsg }}</p>
 
@@ -159,6 +390,12 @@ const canNext = computed(() => page.value < totalPages.value)
       </div>
     </div>
 
+    <!-- 有文章但被筛掉：区分「没有符合筛选条件」与「还没有任何文章」 -->
+    <div v-else-if="hasActiveFilters" class="empty">
+      <p>没有符合筛选条件的文章</p>
+      <button type="button" class="btn btn-ghost" @click="resetFilters">重置筛选</button>
+    </div>
+
     <div v-else class="empty">
       <p>还没有任何文章</p>
       <RouterLink to="/admin/posts/new" class="btn btn-primary">写第一篇</RouterLink>
@@ -176,6 +413,70 @@ const canNext = computed(() => page.value < totalPages.value)
 .admin-posts {
   display: flex;
   flex-direction: column;
+}
+
+/* ---------- 筛选区：宽屏一排，中等宽度 4 列，手机单列（不横向溢出） ---------- */
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(5, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: var(--space-4);
+  margin-bottom: var(--space-4);
+}
+
+.filters .field {
+  min-width: 0;
+}
+
+.filter-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.filter-options-error {
+  margin-bottom: var(--space-4);
+}
+
+@media (max-width: 1280px) {
+  .filters {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  .filter-keyword {
+    grid-column: span 2;
+  }
+  .filter-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 720px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .filter-keyword {
+    grid-column: 1 / -1;
+  }
+  .filter-actions {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 480px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .filter-keyword {
+    grid-column: auto;
+  }
+  .filter-actions .btn {
+    flex: 1 1 auto;
+  }
 }
 
 .table-row {
