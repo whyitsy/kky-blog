@@ -56,8 +56,9 @@ namespace Blog.Infrastructure.Persistence.Repositories
         /// 实现要点：把 <c>ts_rank</c> 作为**投影列**算出来，而不是在原生 SQL 里直接 ORDER BY。
         /// 这样做的原因是保留可组合性：
         ///   - 原生 SQL 只负责「匹配 + 打分」，外层用 <c>Contains</c> 关联回 Posts
-        ///   - 分类 / 标签 / 专栏 / 作者 / 归属等过滤与最终分页仍由 LINQ 表达，
-        ///     因此分页与总数是**过滤之后**的，不会出现「先分页再过滤」导致的错页
+        ///   - 分类 / 标签 / 专栏 / 作者 / 状态 / 归属等过滤仍只由 <see cref="ApplyFilters"/> 表达
+        ///   - **先过滤、再按相关度排序、最后分页**：先取过滤后的 Id 集合，再按 rankedIds
+        ///     的名次顺序排列，最后 Skip/Take；因此 total、页内条数与跨页集合都基于过滤后的结果
         ///   - 若在原生 SQL 里直接 ORDER BY + LIMIT，这些过滤就无法安全叠加
         ///
         /// 关于 <c>ts_rank</c> 的一个坑：PostgreSQL 里 ts_rank 属于窗口函数类，
@@ -104,9 +105,30 @@ namespace Blog.Infrastructure.Persistence.Repositories
 
             source = ApplyFilters(source, query);
 
-            var total = await source.CountAsync(cancellationToken);
+            // ⚠️ 分页必须发生在过滤**之后**。
+            //
+            // 旧实现先对未过滤的 rankedIds 做 Skip/Take 得到 pageIds，再拿 pageIds
+            // 回查被过滤后的 source：只要 keyword 与任一过滤条件（分类 / 标签 / 专栏 /
+            // 作者 / 状态 / 归属）组合，被过滤掉的命中仍占着 rankedIds 里的页码位置，
+            // 于是出现「本页变少或空页、总数与页数对不上、跨页漏数据」。
+            //
+            // 修正后：先取「命中 + 过滤后」的 Id 集合，再按 rankedIds 的名次顺序排列
+            // （rankedIds 已按 ts_rank DESC, Id DESC 排好），最后才 Skip/Take。
+            // 过滤条件仍只由 ApplyFilters 一处表达，不做原生 SQL 的二次翻译。
+            var filteredIdSet = (await source
+                    .Select(p => p.Id)
+                    .ToListAsync(cancellationToken))
+                .ToHashSet();
 
-            var pageIds = rankedIds
+            // 过滤后的 Id 按相关度顺序排列；不在命中集合里的 Id 不可能进 filteredIdSet
+            var orderedIds = rankedIds.Where(filteredIdSet.Contains).ToList();
+
+            var total = orderedIds.Count;
+
+            if (total == 0)
+                return PagedResult<PostCardDto>.Create([], query.Page, query.PageSize, total);
+
+            var pageIds = orderedIds
                 .Skip((query.Page - 1) * query.PageSize)
                 .Take(query.PageSize)
                 .ToList();
@@ -114,13 +136,13 @@ namespace Blog.Infrastructure.Persistence.Repositories
             if (pageIds.Count == 0)
                 return PagedResult<PostCardDto>.Create([], query.Page, query.PageSize, total);
 
-            // 取本页数据（顺序由数据库决定，下面再按相关度重排）
+            // 取本页数据（数据库不保证返回顺序，下面再按相关度重排）
             var items = await source
                 .Where(p => pageIds.Contains(p.Id))
                 .Select(ProjectCard())
                 .ToListAsync(cancellationToken);
 
-            // 按相关度排序：真正决定顺序的是 rankedIds 的下标。
+            // 按相关度排序：真正决定顺序的是 pageIds 的下标。
             // 在内存里排（每页至多 pageSize 条）比让 EF 去翻译 ts_rank 排序更简单可靠，
             // 代价可忽略（列表中不加载 Content 全文）。
             var order = pageIds
@@ -255,8 +277,8 @@ namespace Blog.Infrastructure.Persistence.Repositories
 
         /// <summary>
         /// 纯文章查询的过滤条件。
-        /// 检索路径的过滤写在 <see cref="GetPagedByRelevanceAsync"/> 里（作用于 Join 后的元素），
-        /// 两处条件必须保持一致——新增过滤条件时记得同步。
+        /// 非检索路径与检索路径共用这一处（检索路径在按相关度分页之前调用），
+        /// 新增过滤条件只需要改这里。
         /// </summary>
         private static IQueryable<Post> ApplyFilters(IQueryable<Post> source, PostQueryRequest query)
         {
@@ -275,6 +297,18 @@ namespace Blog.Infrastructure.Persistence.Repositories
             // 作者工作区：只看自己创建的
             if (query.OwnedByUserId.HasValue)
                 source = source.Where(p => p.CreatedByUserId == query.OwnedByUserId.Value);
+
+            // 发布状态：只在 IncludeUnpublished 已决定的可见范围内收窄，不会放宽范围。
+            //   - IncludeUnpublished=false 时 source 已限定 PublishedAt != null，
+            //     此处 Published=false 再要求 PublishedAt == null → 空集（安全的 0 条）
+            //   - IncludeUnpublished=true 时：true=只看已发布，false=只看草稿
+            if (query.Published.HasValue)
+            {
+                var wantPublished = query.Published.Value;
+                source = wantPublished
+                    ? source.Where(p => p.PublishedAt != null)
+                    : source.Where(p => p.PublishedAt == null);
+            }
 
             return source;
         }

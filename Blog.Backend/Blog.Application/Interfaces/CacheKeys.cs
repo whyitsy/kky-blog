@@ -40,7 +40,11 @@ namespace Blog.Application.Interfaces
             $":c{Dash(query.CategoryId)}t{Dash(query.TagId)}" +
             $":col{Dash(query.CollectionId)}a{Dash(query.AuthorId)}o{Dash(query.OwnedByUserId)}" +
             $":k{Hash(query.Keyword)}" +
-            $":u{(query.IncludeUnpublished ? 1 : 0)}";
+            $":u{(query.IncludeUnpublished ? 1 : 0)}" +
+            // 发布状态维度：-（不筛）/1（已发布）/0（草稿）。
+            // 新增该段后旧键（没有 :pub… 段）不会再被读到，旧缓存只会靠 TTL 自然消失；
+            // 不需要为此提升 Version（Version 只管 DTO 结构不兼容变更）。
+            $":pub{(query.Published.HasValue ? (query.Published.Value ? "1" : "0") : "-")}";
 
         public static string PostDetail(Guid id) => $"{PostsPrefix}detail:v{Version}:{id}";
 

@@ -21,10 +21,12 @@ namespace Blog.WebApi.Controllers
         }
 
         /// <summary>
-        /// 分页文章列表（支持 categoryId / tagId / collectionId / authorId / keyword 组合过滤）。
+        /// 分页文章列表（支持 categoryId / tagId / collectionId / authorId / keyword / published 组合过滤）。
         /// keyword 走中文全文检索。
         /// includeUnpublished=true 时必须已登录，且 Author 角色只能看到自己创建的文章
         /// （数据级过滤在 PostService 内完成，见「草稿权限保护」）。
+        /// published：true 只看已发布，false 只看草稿，不传不按状态筛；它只在
+        /// includeUnpublished 决定的可见范围内收窄，不能用来越权读取草稿。
         /// </summary>
         [HttpGet]
         public async Task<ApiResponse<PagedResult<PostCardDto>>> GetPaged(
@@ -34,6 +36,7 @@ namespace Blog.WebApi.Controllers
             [FromQuery] Guid? tagId = null,
             [FromQuery] string? keyword = null,
             [FromQuery] bool includeUnpublished = false,
+            [FromQuery] bool? published = null,
             [FromQuery] Guid? collectionId = null,
             [FromQuery] Guid? authorId = null,
             [FromQuery] bool mine = false,
@@ -47,6 +50,7 @@ namespace Blog.WebApi.Controllers
                 TagId = tagId,
                 Keyword = keyword,
                 IncludeUnpublished = includeUnpublished,
+                Published = published,
                 CollectionId = collectionId,
                 AuthorId = authorId,
                 // mine=true 时只看自己创建的（作者工作区）。服务层会校验与当前登录者一致。
