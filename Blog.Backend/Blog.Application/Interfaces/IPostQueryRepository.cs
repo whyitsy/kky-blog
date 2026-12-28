@@ -19,6 +19,12 @@ namespace Blog.Application.Interfaces
         /// <summary>归档时间轴：按年月倒序分组，每组内按发布时间倒序</summary>
         Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// 归档分页（按月份组分页）：分组计数在数据库端完成，只取当前页月份组的文章。
+        /// 调用方需传入归一化后的 page/pageSize。
+        /// </summary>
+        Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
+
         /// <summary>已发布文章（sitemap 全量 / RSS 最近 N 篇；只含公开字段）</summary>
         Task<List<SeoPostEntryDto>> GetPublishedForSeoAsync(int? take, CancellationToken cancellationToken = default);
 

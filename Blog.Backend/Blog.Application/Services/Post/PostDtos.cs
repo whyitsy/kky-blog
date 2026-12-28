@@ -99,6 +99,19 @@ namespace Blog.Application.Services.Post
 
     public record ArchiveGroupDto(int Year, int Month, List<ArchiveItemDto> Items);
 
+    /// <summary>
+    /// 归档分页：一页包含若干个月份组（不是若干篇文章）。
+    /// TotalPosts 为全部已发布文章数，TotalGroups 为全部月份组数。
+    /// </summary>
+    public record ArchivePageDto(
+        int TotalPosts,
+        int TotalGroups,
+        int Page,
+        int PageSize,
+        bool HasMore,
+        List<ArchiveGroupDto> Groups
+    );
+
     /// <summary>文章列表查询参数</summary>
     public record PostQueryRequest
     {

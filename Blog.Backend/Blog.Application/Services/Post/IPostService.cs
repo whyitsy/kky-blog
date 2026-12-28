@@ -23,6 +23,12 @@ namespace Blog.Application.Services.Post
 
         Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// 归档分页（按月份组分页）。page/pageSize 由服务层归一化
+        /// （page &lt; 1 取 1；pageSize 缺省 6、有效范围 1~24）。
+        /// </summary>
+        Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
+
         Task<PostDetailDto> CreateAsync(CreatePostRequest request, CancellationToken cancellationToken = default);
 
         Task<PostDetailDto> UpdateAsync(Guid id, UpdatePostRequest request, CancellationToken cancellationToken = default);

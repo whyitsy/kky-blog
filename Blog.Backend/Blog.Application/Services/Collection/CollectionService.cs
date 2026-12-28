@@ -9,6 +9,9 @@ namespace Blog.Application.Services.Collection
 {
     public sealed class CollectionService : ICollectionService
     {
+        private const int DefaultPageSize = 12;
+        private const int MaxPageSize = 50;
+
         private readonly ICollectionRepository _collections;
         private readonly ICollectionQueryRepository _query;
         private readonly IPostRepository _posts;
@@ -41,10 +44,29 @@ namespace Blog.Application.Services.Collection
             return items ?? [];
         }
 
+        public Task<PagedResult<CollectionDto>> GetPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            var (normalizedPage, normalizedPageSize) = NormalizePaging(page, pageSize);
+
+            // 不做缓存：分页结果维度随 page/pageSize 变化，且专栏创建/更新/删除/SetPosts
+            // 都可能改变顺序与 PostCount；直接读库避免新增缓存键的失效维护成本。
+            return _query.GetPagedAsync(normalizedPage, normalizedPageSize, cancellationToken);
+        }
+
         public Task<CollectionDetailDto?> GetBySlugAsync(string slug, CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(slug)) return Task.FromResult<CollectionDetailDto?>(null);
             return _query.GetBySlugAsync(slug, cancellationToken);
+        }
+
+        public Task<CollectionDetailPagedDto?> GetBySlugPagedAsync(string slug, int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(slug)) return Task.FromResult<CollectionDetailPagedDto?>(null);
+
+            var (normalizedPage, normalizedPageSize) = NormalizePaging(page, pageSize);
+
+            // 与 GetBySlugAsync 相同：slug 的 trim + lower 在查询仓储中完成；不缓存详情分页。
+            return _query.GetBySlugPagedAsync(slug, normalizedPage, normalizedPageSize, cancellationToken);
         }
 
         public Task<CollectionDetailDto?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default) =>
@@ -171,6 +193,19 @@ namespace Blog.Application.Services.Collection
         }
 
         // ---------------------------------------------------------------- helpers
+
+        /// <summary>
+        /// 公开分页参数归一化：page &lt; 1 取 1；pageSize &lt; 1 取默认 12，超过上限 50 取 50。
+        /// </summary>
+        private static (int Page, int PageSize) NormalizePaging(int page, int pageSize)
+        {
+            var normalizedPage = page < 1 ? 1 : page;
+            var normalizedPageSize = pageSize < 1
+                ? DefaultPageSize
+                : pageSize > MaxPageSize ? MaxPageSize : pageSize;
+
+            return (normalizedPage, normalizedPageSize);
+        }
 
         private Task InvalidateAsync(CancellationToken cancellationToken) =>
             Task.WhenAll(

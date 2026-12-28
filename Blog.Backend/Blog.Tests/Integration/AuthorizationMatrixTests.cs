@@ -73,10 +73,13 @@ public sealed class AuthorizationMatrixTests
     {
         "/api/posts",
         "/api/posts/archives",
+        "/api/posts/archives/paged",
         "/api/posts/search?keyword=x",
         "/api/categories",
         "/api/tags",
         "/api/collections",
+        "/api/collections/paged",
+        "/api/collections/sample-collection/paged",
         "/api/site/config",
         "/api/site/social-links",
         "/api/site/stats",

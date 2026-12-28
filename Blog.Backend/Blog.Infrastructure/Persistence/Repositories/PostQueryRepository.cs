@@ -261,6 +261,8 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .AsNoTracking()
                 .Where(p => p.PublishedAt != null)
                 .OrderByDescending(p => p.PublishedAt)
+                // 与归档分页的分组内排序保持一致：发布时间相同时按 Id 降序稳定排序
+                .ThenByDescending(p => p.Id)
                 .Select(p => new { p.Id, p.Title, p.Slug, PublishedAt = p.PublishedAt!.Value })
                 .ToListAsync(cancellationToken);
 
@@ -274,6 +276,84 @@ namespace Blog.Infrastructure.Persistence.Repositories
                     g.Select(p => new ArchiveItemDto(p.Id, p.Title, p.Slug, p.PublishedAt)).ToList()))
                 .ToList();
         }
+
+        /// <summary>
+        /// 归档分页（按月份组分页）。
+        ///
+        /// <para>分组与计数在数据库端按 UTC 年月聚合完成（与现有 <see cref="GetArchivesAsync"/>
+        /// 读回 timestamptz 后按 <c>DateTimeOffset.Year/Month</c> 分组的口径一致），
+        /// 只取当前页月份组对应的文章，不把全部已发布文章加载进内存。</para>
+        /// </summary>
+        public async Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            // 显式 AT TIME ZONE 'UTC'：不依赖数据库会话时区，与 Npgsql 读回 timestamptz
+            // （DateTimeOffset 偏移固定为 +00:00）后的 Year/Month 口径一致。
+            // 原生 SQL 不经过 EF 全局查询过滤器，因此这里显式带上 IsDeleted 条件。
+            var groups = await _context.Database
+                .SqlQuery<ArchiveMonthGroup>($@"
+                    SELECT
+                        EXTRACT(YEAR FROM p.""PublishedAt"" AT TIME ZONE 'UTC')::int AS ""Year"",
+                        EXTRACT(MONTH FROM p.""PublishedAt"" AT TIME ZONE 'UTC')::int AS ""Month"",
+                        COUNT(*)::int AS ""Count""
+                    FROM ""Posts"" AS p
+                    WHERE p.""IsDeleted"" = false AND p.""PublishedAt"" IS NOT NULL
+                    GROUP BY 1, 2
+                    ORDER BY 1 DESC, 2 DESC")
+                .ToListAsync(cancellationToken);
+
+            var totalGroups = groups.Count;
+            var totalPosts = groups.Sum(g => g.Count);
+
+            var offset = (long)(page - 1) * pageSize;
+            if (offset >= totalGroups)
+            {
+                return new ArchivePageDto(
+                    totalPosts,
+                    totalGroups,
+                    page,
+                    pageSize,
+                    HasMore: false,
+                    Groups: []);
+            }
+
+            var pageGroups = groups.Skip((int)offset).Take(pageSize).ToList();
+            var first = pageGroups[0];
+            var last = pageGroups[^1];
+
+            // 当前页的月份组在完整组列表（年降序、月降序）中连续，
+            // 因此 [最旧组月初, 最新组下月初) 恰好覆盖这些组的文章：
+            // 中间月份若没有文章就不会出现在组列表里，自然也没有文章落在该范围。
+            var rangeStart = new DateTimeOffset(last.Year, last.Month, 1, 0, 0, 0, TimeSpan.Zero);
+            var rangeEnd = new DateTimeOffset(first.Year, first.Month, 1, 0, 0, 0, TimeSpan.Zero).AddMonths(1);
+
+            var posts = await _context.Posts
+                .AsNoTracking()
+                .Where(p => p.PublishedAt != null
+                            && p.PublishedAt >= rangeStart
+                            && p.PublishedAt < rangeEnd)
+                .OrderByDescending(p => p.PublishedAt)
+                .ThenByDescending(p => p.Id)
+                .Select(p => new ArchiveItemDto(p.Id, p.Title, p.Slug, p.PublishedAt!.Value))
+                .ToListAsync(cancellationToken);
+
+            // 用读回值的 UTC 年月分组，与 SQL 的 UTC 年月键保持同一口径
+            var byMonth = posts
+                .GroupBy(p => (p.PublishedAt.Year, p.PublishedAt.Month))
+                .ToDictionary(g => g.Key, g => g.ToList());
+
+            var pageGroupDtos = pageGroups
+                .Select(g => new ArchiveGroupDto(
+                    g.Year,
+                    g.Month,
+                    byMonth.TryGetValue((g.Year, g.Month), out var items) ? items : []))
+                .ToList();
+
+            var hasMore = (long)page * pageSize < totalGroups;
+            return new ArchivePageDto(totalPosts, totalGroups, page, pageSize, hasMore, pageGroupDtos);
+        }
+
+        /// <summary>数据库端按 UTC 年月聚合的中间行（仅用于归档分页的组列表查询）</summary>
+        public sealed record ArchiveMonthGroup(int Year, int Month, int Count);
 
         /// <summary>
         /// 纯文章查询的过滤条件。
