@@ -103,17 +103,70 @@ GitHub → Packages → 对应 package → Settings → visibility 改成 **publ
 并会在跑之前把本仓库的 `docker-compose*.yml` 与 `tools/deploy/deploy.sh` 同步到服务器。
 ⚠️ **合并进 `main` 不会部署**（只发布镜像）—— 上线只有"推 tag"这一个入口，见 §1 第 ③ 步。
 手工跑只在这几种情况需要：排查部署问题、CI 挂了但要紧急上线、或先 `--check` 探一下能不能拉到。
+首次发布包含较大/新增镜像的版本时，先看 §3.1（大镜像/慢网络的拉取上限与处理）。
 
 ```bash
 # sha 从发布那个 tag 的运行摘要里抄
 bash tools/deploy/deploy.sh update <完整 sha>
 
-# 只拉不切，先确认能拉到（不改 .env、不重建容器）
+# 只拉不切，先确认能拉到（不切换镜像、不重建容器；缺失的分析/SSR 令牌会在拉取前补齐）
 bash tools/deploy/deploy.sh update <完整 sha> --check
 ```
 
 只接受**完整** sha：短 sha 在 registry 里没有对应 tag。
 失败时 `.env` 不会留下半成品 —— 脚本是"先拉取成功、再改 .env"。
+
+### 3.1 大镜像/慢网络：自动部署的 10 分钟拉取上限
+
+CI 的自动部署**使用 GitHub/Action 默认超时，不额外延长**：
+
+- `appleboy/ssh-action` 的 `command_timeout` 默认 **10m**；
+- `deploy` 作业的 `timeout-minutes` 为 **15m**。
+
+首次发布包含新镜像/新基础镜像的版本，或服务器到 GHCR 的网络较慢时，`docker compose pull` 可能超过 10 分钟。
+此时 Actions 日志会在 `==> 从 GHCR 拉取 <sha>` 之后报 `Run Command Timeout`。
+例如 v0.7.0 首次加入 SSR，三个镜像合计约 275 MiB，部署作业就因此在拉取阶段被终止。
+
+这**不是应用部署失败**：
+
+- `deploy.sh update` 先成功 pull 三个镜像，之后才修改 `.env` 中的镜像变量并切换容器；拉取阶段超时，线上继续运行旧版本；
+- 失败前若 `.env` 缺少 `ANALYTICS_VISITOR_HASH_SECRET` / `SSR_INTERNAL_TOKEN`，`update` 已先补齐并保留，无需撤销；
+- Docker 已完成的镜像层留在缓存中，重试会复用。
+
+处理步骤：
+
+1. 先确认服务器上没有仍在运行的部署，并核对当前版本：
+
+```bash
+ssh <用户>@<服务器>
+cd /opt/blog
+ps -ef | grep -E 'deploy\.sh|docker compose.*pull|docker pull' | grep -v grep
+curl -fsS http://127.0.0.1:8080/api/version
+bash tools/deploy/deploy.sh status
+```
+
+   - 有进程在跑就等它结束，**不要并行再启动一个 `deploy.sh`**；确认已经卡死时先结束旧进程。
+   - `/api/version` 已是目标 sha 时，拉取和切换实际已经完成，直接做上线验收即可。
+
+2. 仍是旧版本时，可先手动预拉取。推荐在**推 tag 之前**进行（前提是 `main` 的 publish 作业已把三个镜像推到 GHCR）：
+
+```bash
+nohup bash tools/deploy/deploy.sh update <完整 sha> --check > /tmp/pull-<sha>.log 2>&1 &
+tail -f /tmp/pull-<sha>.log
+```
+
+   预拉取完成后，再推 `v*` tag / 重跑 deploy 作业，自动部署会命中本地缓存；也可以直接手动切换：
+
+```bash
+nohup bash tools/deploy/deploy.sh update <完整 sha> > /tmp/deploy-<sha>.log 2>&1 &
+tail -f /tmp/deploy-<sha>.log
+```
+
+   `nohup` 让命令在 SSH 断开后继续运行；脚本最后会等后端/SSR 健康检查并核对容器实际镜像。
+   若某个层反复卡住，可以先对三个镜像分别 `docker pull`（已下载的层不会重复下载），再执行 `deploy.sh update <sha>`。
+
+3. 手动完成更新后，Actions 里那次失败的运行记录不会自动变绿；以服务器 `deploy.sh status`、公网 `/api/version` 和页面验收为准。
+   如果希望 Actions 重跑成功，请先完成预拉取再重跑 deploy 作业——重跑仍受 10 分钟默认超时约束。
 
 ---
 
@@ -190,5 +243,5 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |
 | 公网访问不到 | 设计如此：容器只监听 `127.0.0.1:8080`，对外必须经 Caddy（`deploy.sh https <域名>`） |
 | 镜像拉不下来 | GHCR package 还是私有（改成 public），或 sha 写短了/不存在（用完整 sha） |
-| 自动部署日志卡在「从 GHCR 拉取」并报 `Run Command Timeout` | SSH action 默认 `command_timeout: 10m`，首次拉取三个镜像（约 275 MiB）在慢网络上可能超过 10m（v0.7.0 已遇到）。工作流现设为 SSH 30m、部署作业 45m。仍超时的话：先确认服务器没有仍在运行的 `deploy.sh`，再 `cd /opt/blog && nohup bash tools/deploy/deploy.sh update <完整sha> >/tmp/deploy-<sha>.log 2>&1 &`，用 `tail -f` 跟踪；已下载的镜像层会被 Docker 缓存复用。`update` 先 pull 成功才改 `.env` 和切容器，失败时线上仍是旧版本；若个别层反复卡住，可先单独 `docker pull` 三个镜像，再执行 `deploy.sh update` |
+| 自动部署日志卡在「从 GHCR 拉取」并报 `Run Command Timeout` | SSH action 默认 `command_timeout: 10m`、部署作业 `timeout-minutes: 15`；首次拉取三个镜像（v0.7.0 约 275 MiB）或网络慢时可能超时。此时不会切换线上，处理与预拉取流程见 §3.1 |
 | ⚠️ 不要用 `docker compose up -d`（不带 prod 覆盖）更新 | 会按基础文件把容器换回本机构建的 `blog-webapi:local` —— 看起来成功，实际是旧镜像 |
