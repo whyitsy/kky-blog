@@ -1,7 +1,12 @@
 <script setup lang="ts">
-import { onMounted, ref, useId } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 import type { CategoryDto, TagDto } from '@/types'
 import { normalizeSlug, slugInputError } from '@/utils/seo'
+import {
+  filterAndSortTaxonomies,
+  type TaxonomyCountFilter,
+  type TaxonomySort,
+} from '@/utils/taxonomyFilters'
 
 /** 分类与标签的字段/接口完全一致，只有文案与端点不同，因此共用一套管理 UI */
 type TaxonomyKind = 'category' | 'tag'
@@ -32,6 +37,35 @@ const newSlug = ref('')
 const editingId = ref<string | null>(null)
 const editingName = ref('')
 const editingSlug = ref('')
+
+// ---------------------------------------------------------------- 筛选 / 排序
+// 分类与标签接口都返回完整数组（无分页），筛选/排序全部走客户端纯函数；
+// 这里只保存控件状态，列表由 filteredItems 派生，新增/编辑后重新 load 会自动重算。
+const query = ref('')
+const countFilter = ref<TaxonomyCountFilter>('all')
+const sort = ref<TaxonomySort>('default')
+
+const filteredItems = computed(() =>
+  filterAndSortTaxonomies(items.value, {
+    query: query.value,
+    // showPostCount 关闭时不提供文章数筛选：强制按 all 处理
+    count: props.showPostCount ? countFilter.value : 'all',
+    sort: sort.value,
+  }),
+)
+
+const hasActiveFilters = computed(
+  () =>
+    query.value.trim() !== '' ||
+    (props.showPostCount && countFilter.value !== 'all') ||
+    sort.value !== 'default',
+)
+
+function resetFilters() {
+  query.value = ''
+  countFilter.value = 'all'
+  sort.value = 'default'
+}
 
 function label(_singular = false) {
   return props.kind === 'category' ? '分类' : '标签'
@@ -189,9 +223,64 @@ async function onDelete(item: TaxonomyItem) {
       </p>
     </form>
 
+    <!-- 筛选区：位于新增表单与列表之间；搜索/文章数/排序全部在浏览器内完成 -->
+    <div
+      v-if="items.length"
+      class="filters panel"
+      :class="{ 'no-count': !showPostCount }"
+      role="search"
+      :aria-label="`筛选${label(false)}`"
+    >
+      <label class="field">
+        <span class="field-label">搜索</span>
+        <input
+          v-model="query"
+          class="input"
+          type="search"
+          autocomplete="off"
+          :placeholder="`按名称或 slug 搜索${label(false)}`"
+          :aria-label="`按名称或 slug 搜索${label(false)}`"
+        />
+      </label>
+      <label v-if="showPostCount" class="field">
+        <span class="field-label">文章数</span>
+        <select v-model="countFilter" class="select">
+          <option value="all">全部</option>
+          <option value="withPosts">有文章</option>
+          <option value="withoutPosts">暂无文章</option>
+        </select>
+      </label>
+      <label class="field">
+        <span class="field-label">排序</span>
+        <select v-model="sort" class="select">
+          <option value="default">默认顺序</option>
+          <option value="postCountDesc">文章数从多到少</option>
+          <option value="postCountAsc">文章数从少到多</option>
+          <option value="nameAsc">名称 A→Z</option>
+        </select>
+      </label>
+      <div class="filter-meta">
+        <span class="hint filter-count">
+          显示 {{ filteredItems.length }} / 共 {{ items.length }} 个{{ label(false) }}
+        </span>
+        <button
+          type="button"
+          class="btn btn-sm btn-ghost"
+          :disabled="!hasActiveFilters"
+          @click="resetFilters"
+        >
+          重置筛选
+        </button>
+      </div>
+    </div>
+
     <div v-if="loading" class="empty">加载中...</div>
 
-    <div v-else-if="items.length" class="list table" :class="{ 'no-count': !showPostCount }">
+    <div
+      v-else-if="items.length && filteredItems.length"
+      class="list table"
+      :class="{ 'no-count': !showPostCount }"
+    >
       <div class="table-row table-head">
         <span>名称</span>
         <span>Slug</span>
@@ -200,7 +289,7 @@ async function onDelete(item: TaxonomyItem) {
         <span class="text-right">操作</span>
       </div>
 
-      <div v-for="item in items" :key="item.id" class="table-row">
+      <div v-for="item in filteredItems" :key="item.id" class="table-row">
         <template v-if="editingId === item.id">
           <input
             v-model="editingName"
@@ -240,6 +329,12 @@ async function onDelete(item: TaxonomyItem) {
           </span>
         </template>
       </div>
+    </div>
+
+    <!-- 有数据但被筛掉：区分「没有符合条件」与「还没有任何数据」 -->
+    <div v-else-if="items.length" class="empty">
+      <p>没有符合筛选条件的{{ label(false) }}</p>
+      <button type="button" class="btn btn-ghost" @click="resetFilters">重置筛选</button>
     </div>
 
     <div v-else class="empty">还没有任何{{ label(false) }}</div>
@@ -294,6 +389,41 @@ async function onDelete(item: TaxonomyItem) {
   line-height: 1.6;
 }
 
+/* ---------- 筛选区：与新增表单同风格；自适应换行，手机端单列不横向溢出 ---------- */
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: var(--space-3);
+  padding: var(--space-4);
+  min-width: 0;
+}
+
+.filters.no-count {
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+}
+
+.filters .field {
+  min-width: 0;
+}
+
+.filter-meta {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.filter-count {
+  white-space: nowrap;
+}
+
+.empty .btn {
+  margin-top: var(--space-3);
+}
+
 .list {
   overflow: hidden;
   min-width: 0;
@@ -326,6 +456,28 @@ async function onDelete(item: TaxonomyItem) {
   }
   .add-submit {
     width: 100%;
+  }
+}
+
+@media (max-width: 1200px) {
+  .filters,
+  .filters.no-count {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  /* 搜索框单独占满一行，避免「搜索 + 计数+排序」挤成不均匀的两行 */
+  .filters > .field:first-child {
+    grid-column: 1 / -1;
+  }
+  .filter-meta {
+    grid-column: 1 / -1;
+    justify-content: space-between;
+  }
+}
+
+@media (max-width: 720px) {
+  .filters,
+  .filters.no-count {
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 

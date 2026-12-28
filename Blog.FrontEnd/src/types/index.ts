@@ -210,6 +210,12 @@ export interface PostQuery {
   collectionId?: string
   /** 按作者过滤 */
   authorId?: string
+  /**
+   * 按发布状态过滤：true 只看已发布，false 只看草稿，不传不按状态筛。
+   * 只在 includeUnpublished 已决定的可见范围内收窄：includeUnpublished 为 false 时
+   * 传 false 会得到空集（服务端保证不会因此返回草稿）。
+   */
+  published?: boolean
   /** 管理后台使用，true 时包含草稿（需登录，Author 角色只能看到自己的） */
   includeUnpublished?: boolean
   /** 作者工作区：只看自己创建的文章 */
