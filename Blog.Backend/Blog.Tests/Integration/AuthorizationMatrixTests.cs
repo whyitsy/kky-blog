@@ -54,6 +54,7 @@ public sealed class AuthorizationMatrixTests
         { "DELETE", "/api/authors/00000000-0000-0000-0000-0000000000a6?version=1" },
         { "POST",   "/api/users" },
         { "GET",    "/api/users" },
+        { "POST",   "/api/admin/seo/backfill-slugs" },
     };
 
     [Theory]
@@ -72,10 +73,13 @@ public sealed class AuthorizationMatrixTests
     {
         "/api/posts",
         "/api/posts/archives",
+        "/api/posts/archives/paged",
         "/api/posts/search?keyword=x",
         "/api/categories",
         "/api/tags",
         "/api/collections",
+        "/api/collections/paged",
+        "/api/collections/sample-collection/paged",
         "/api/site/config",
         "/api/site/social-links",
         "/api/site/stats",

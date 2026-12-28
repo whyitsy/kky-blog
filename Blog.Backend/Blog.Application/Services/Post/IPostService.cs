@@ -15,7 +15,19 @@ namespace Blog.Application.Services.Post
         /// </summary>
         Task<PostDetailDto?> GetDetailReadonlyAsync(Guid id, CancellationToken cancellationToken = default);
 
+        /// <summary>
+        /// 按 slug 取详情（**公开只读、不计数**）：供 SSR/公开页使用，不增加 ViewCount。
+        /// 只返回已发布且未删除的文章；草稿/不存在一律返回 null（对外 404，不暴露存在性）。
+        /// </summary>
+        Task<PostDetailDto?> GetDetailBySlugAsync(string slug, CancellationToken cancellationToken = default);
+
         Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default);
+
+        /// <summary>
+        /// 归档分页（按月份组分页）。page/pageSize 由服务层归一化
+        /// （page &lt; 1 取 1；pageSize 缺省 6、有效范围 1~24）。
+        /// </summary>
+        Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
 
         Task<PostDetailDto> CreateAsync(CreatePostRequest request, CancellationToken cancellationToken = default);
 

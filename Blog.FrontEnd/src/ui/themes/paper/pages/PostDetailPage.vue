@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { PostDetailPageModel } from '@/ui/contracts/pages'
 import GiscusComments from '@/ui/components/GiscusComments.vue'
+import { categoryPath, tagPath } from '@/utils/seo'
 
 /**
  * 文章详情：单栏 720px 正文，没有右侧目录栏。
@@ -78,7 +79,14 @@ function retry(): void {
       <header class="pp-article-head">
         <p class="pp-article-kicker">
           <button type="button" class="pp-back" @click="model.goBack()">← 返回</button>
-          <span>{{ post.categoryName || '随笔' }}</span>
+          <RouterLink
+            v-if="post.categorySlug"
+            :to="categoryPath(post.categorySlug)"
+            class="pp-kicker-cat"
+          >
+            {{ post.categoryName || '随笔' }}
+          </RouterLink>
+          <span v-else>{{ post.categoryName || '随笔' }}</span>
           <span class="pp-kicker-sep">/</span>
           <time>{{ model.publishedLabel }}</time>
           <span class="pp-kicker-sep">/</span>
@@ -92,14 +100,14 @@ function retry(): void {
         <div class="pp-article-byline">
           <span class="pp-byline-author">{{ post.authorName }}</span>
           <span class="pp-byline-meta">{{ model.publishedLabel }} 刊发</span>
-          <span class="pp-byline-meta">{{ post.viewCount }} 次浏览</span>
+          <span class="pp-byline-meta">{{ post.viewCount }} 次阅读</span>
         </div>
 
         <div v-if="post.tags.length || post.collections.length" class="pp-article-taxonomy">
           <RouterLink
             v-for="tag in post.tags"
             :key="tag.id"
-            :to="{ path: '/posts', query: { tagId: tag.id } }"
+            :to="tagPath(tag.slug)"
             class="pp-tag"
           >
             {{ tag.name }}
@@ -259,6 +267,10 @@ function retry(): void {
 
 .pp-kicker-sep {
   color: var(--border-strong);
+}
+
+.pp-kicker-cat:hover {
+  color: var(--text-strong);
 }
 
 .pp-article-title {

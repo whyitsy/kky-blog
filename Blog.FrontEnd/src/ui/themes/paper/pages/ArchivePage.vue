@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { ArchivePageModel, ArchiveYearModel } from '@/ui/contracts/pages'
 import PaperPageHead from '../components/PaperPageHead.vue'
+import LoadMoreSentinel from '@/ui/components/LoadMoreSentinel.vue'
 import { pad2 } from '../format'
 
 /**
@@ -14,6 +15,14 @@ const props = defineProps<{
 }>()
 
 const years = computed(() => props.model.years)
+
+/** 已加载文章数（仅统计已加载的年份/月份，不等于归档总数 total） */
+const loadedCount = computed(() =>
+  years.value.reduce(
+    (sum, year) => sum + year.months.reduce((monthSum, month) => monthSum + month.items.length, 0),
+    0,
+  ),
+)
 
 function yearCount(year: ArchiveYearModel): number {
   return year.months.reduce((sum, month) => sum + month.items.length, 0)
@@ -65,7 +74,12 @@ function yearCount(year: ArchiveYearModel): number {
             <ul class="pp-archive-list">
               <li v-for="item in month.items" :key="item.id" class="pp-archive-row">
                 <time class="pp-archive-date" :datetime="item.publishedAt">{{ item.dateLabel }}</time>
-                <RouterLink :to="`/post/${item.id}`" class="pp-archive-title">
+                <RouterLink
+                  :to="item.to"
+                  class="pp-archive-title"
+                  :data-post-id="item.id"
+                  :data-post-slug="item.slug"
+                >
                   {{ item.title }}
                 </RouterLink>
               </li>
@@ -74,6 +88,16 @@ function yearCount(year: ArchiveYearModel): number {
         </div>
       </section>
     </div>
+
+    <LoadMoreSentinel
+      v-if="!model.loading && model.total > 0"
+      :loading="model.loadingMore"
+      :has-more="model.hasMore"
+      :loaded="loadedCount"
+      :total="model.total"
+      :error="model.loadError"
+      @load="model.loadMore()"
+    />
   </div>
 </template>
 

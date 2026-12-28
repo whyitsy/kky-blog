@@ -31,5 +31,11 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .SelectMany(t => t.Posts)
                 .CountAsync(p => p.PublishedAt != null, cancellationToken);
         }
+
+        public async Task<bool> ExistsBySlugAsync(string slug, Guid? excludeId = null, CancellationToken cancellationToken = default)
+        {
+            return await _context.Tags.AnyAsync(
+                t => t.Slug == slug && (!excludeId.HasValue || t.Id != excludeId.Value), cancellationToken);
+        }
     }
 }

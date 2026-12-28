@@ -4,6 +4,8 @@ import { RouterLink } from 'vue-router'
 import type { HomePageModel } from '@/ui/contracts/pages'
 import { useThemeStore } from '@/ui/runtime/store'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
+import { categoryPath, postPath } from '@/utils/seo'
 import PaperPager from '../components/PaperPager.vue'
 import { foundedYear, issueNumber, longDate, shortDate, weekday } from '../format'
 
@@ -17,6 +19,7 @@ const props = defineProps<{
 
 const site = useSiteStore()
 const theme = useThemeStore()
+const runtime = useRuntimeStore()
 
 const result = computed(() => props.model.result)
 const items = computed(() => result.value?.items ?? [])
@@ -29,8 +32,10 @@ const subtitle = computed(
     site.config?.heroSubtitles?.[0] ??
     '记录代码与生活 —— 写下来的东西，才算真正想清楚。',
 )
-const dateLine = computed(() => `${longDate()} · ${weekday()}`)
-const issue = computed(() => issueNumber(site.config?.foundingDate))
+// 用 SSR 注入的渲染时刻（客户端 hydration 复用同一值），日期/期号在服务端与浏览器完全一致
+const renderNow = computed(() => new Date(runtime.nowIso || Date.now()))
+const dateLine = computed(() => `${longDate(renderNow.value)} · ${weekday(renderNow.value)}`)
+const issue = computed(() => issueNumber(site.config?.foundingDate, renderNow.value))
 const startYear = computed(() => foundedYear(site.config?.foundingDate))
 const editionLabel = computed(() => `${theme.mode.label}版`)
 
@@ -38,9 +43,6 @@ function indexLabel(index: number): string {
   return String(startIndex.value + index + 1).padStart(2, '0')
 }
 
-function goPage(page: number): void {
-  props.model.goPage(page)
-}
 </script>
 
 <template>
@@ -90,16 +92,32 @@ function goPage(page: number): void {
           <div class="pp-post-body">
             <p class="pp-post-meta">
               <time :datetime="item.publishedAt ?? undefined">{{ shortDate(item.publishedAt) }}</time>
-              <span v-if="item.categoryName" class="pp-post-cat">{{ item.categoryName }}</span>
+              <RouterLink
+                v-if="item.categoryName && item.categorySlug"
+                :to="categoryPath(item.categorySlug)"
+                class="pp-post-cat"
+              >
+                {{ item.categoryName }}
+              </RouterLink>
+              <span v-else-if="item.categoryName" class="pp-post-cat">{{ item.categoryName }}</span>
               <span>{{ item.viewCount }} 阅读</span>
             </p>
-            <RouterLink :to="`/post/${item.id}`" class="pp-post-title">{{ item.title }}</RouterLink>
+            <RouterLink
+              :to="postPath(item.slug)"
+              class="pp-post-title"
+              :data-post-id="item.id"
+              :data-post-slug="item.slug"
+            >{{ item.title }}</RouterLink>
             <p v-if="item.summary" class="pp-post-summary">{{ item.summary }}</p>
           </div>
         </li>
       </ol>
 
-      <PaperPager :page="result?.page ?? 1" :total-pages="totalPages" @change="goPage" />
+      <PaperPager
+        :page="result?.page ?? 1"
+        :total-pages="totalPages"
+        :page-link="model.pageLink"
+      />
     </section>
   </div>
 </template>
@@ -257,6 +275,10 @@ function goPage(page: number): void {
   content: '·';
   margin-right: var(--space-3);
   color: var(--border-strong);
+}
+
+.pp-post-cat:hover {
+  color: var(--brand-500);
 }
 
 .pp-post-title {

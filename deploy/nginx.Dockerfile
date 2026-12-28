@@ -1,6 +1,7 @@
 # syntax=docker/dockerfile:1
 #
-# 前端 + 网关镜像：用 Nginx 同时提供前端静态文件与 /api 反向代理。
+# 网关镜像：Nginx 提供前端静态资源（后台 SPA fallback / 公开页模板源）、/api 与 SEO 端点反代、
+# 以及公开页 SSR 反代。公开页 SSR 服务本身由 deploy/ssr.Dockerfile 构建。
 
 # ────────────────────────────────────────────────────────────────
 # 阶段 1：构建前端（Vite）
@@ -38,8 +39,13 @@ FROM nginx:1.29-alpine AS runtime
 RUN rm -f /etc/nginx/conf.d/default.conf
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 
-# 只把 dist/ 搬过来：node_modules 与源码都不进最终镜像
-COPY --from=build /src/dist /usr/share/nginx/html
+# 只把客户端构建产物（dist/client）搬过来：node_modules、源码与 SSR bundle 都不进 Nginx 镜像
+COPY --from=build /src/dist/client /usr/share/nginx/html
+
+# 后台 SPA fallback 用的静态副本：/index.html 已改为 301 → /，不能再用它做 try_files fallback。
+# 复制成独立文件后，私有路径 location 可以 try_files ... /spa-fallback.html（internal），
+# 公开页未知路径则交给 SSR 返回真 404。
+RUN cp /usr/share/nginx/html/index.html /usr/share/nginx/html/spa-fallback.html
 
 EXPOSE 80
 

@@ -1,0 +1,642 @@
+<script setup lang="ts">
+import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
+import { getAnalyticsSeo } from '@/api/analytics'
+import { useAnalyticsContext } from '@/composables/analyticsContext'
+import { useAnalyticsQuery } from '@/composables/useAnalyticsQuery'
+import KpiCard from '@/components/admin/analytics/KpiCard.vue'
+import DataTable from '@/components/admin/analytics/DataTable.vue'
+import AnalyticsMetaLine from '@/components/admin/analytics/AnalyticsMetaLine.vue'
+import { formatDateTimeInZone, formatNumber } from '@/utils/analyticsFormat'
+
+const ctx = useAnalyticsContext()
+
+const {
+  data,
+  loading,
+  error,
+  lastUpdated,
+  reload,
+} = useAnalyticsQuery(
+  (signal) => getAnalyticsSeo(signal),
+  [() => ctx.refreshKey.value],
+)
+
+const localZone = (() => {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC'
+  } catch {
+    return 'UTC'
+  }
+})()
+
+const generatedText = computed(() =>
+  data.value ? formatDateTimeInZone(data.value.generatedAt, localZone) : '',
+)
+const lastModifiedText = computed(() =>
+  data.value?.sitemap.lastModified
+    ? formatDateTimeInZone(data.value.sitemap.lastModified, localZone)
+    : '—',
+)
+
+function fmtDate(iso: string | null): string {
+  return formatDateTimeInZone(iso, localZone)
+}
+
+const postKpis = computed(() => {
+  const p = data.value?.posts
+  if (!p) return []
+  const tone = (count: number): 'warning' | 'success' => (count > 0 ? 'warning' : 'success')
+  return [
+    {
+      key: 'published',
+      label: '已发布文章',
+      value: formatNumber(p.publishedCount),
+      hint: '只检查已发布且未软删的文章；草稿不纳入 SEO 完整度。',
+      tone: 'default' as const,
+    },
+    {
+      key: 'seoTitle',
+      label: '缺 SEO 标题',
+      value: formatNumber(p.missingSeoTitleCount),
+      hint: 'SeoTitle 为空时前端回退文章标题；填写可优化搜索结果摘要。',
+      tone: tone(p.missingSeoTitleCount),
+    },
+    {
+      key: 'meta',
+      label: '缺 Meta 描述',
+      value: formatNumber(p.missingMetaDescriptionCount),
+      hint: 'MetaDescription 为空时回退摘要/正文；建议 80–160 字符。',
+      tone: tone(p.missingMetaDescriptionCount),
+    },
+    {
+      key: 'og',
+      label: '缺 OG 分享图',
+      value: formatNumber(p.missingOgImageCount),
+      hint: 'OgImage 为空时回退封面/站点默认图。',
+      tone: tone(p.missingOgImageCount),
+    },
+    {
+      key: 'slug',
+      label: '占位 slug 待回填',
+      value: formatNumber(p.fallbackSlugCount),
+      hint: '统计 slug 仍为迁移/自动生成的占位形态（如 post-0123456789ab，可带 -2 等后缀）的已发布文章；这与「缺 SEO 标题」（SeoTitle 字段）是不同指标。占位 slug 可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
+      tone: tone(p.fallbackSlugCount),
+    },
+  ]
+})
+
+const missingSections = computed(() => {
+  const p = data.value?.posts
+  if (!p) return []
+  return [
+    {
+      key: 'seoTitle',
+      title: '缺 SEO 标题的文章',
+      count: p.missingSeoTitleCount,
+      rows: p.missingSeoTitle,
+      hint: 'SEO 标题为空时文章页回退使用文章标题。',
+      emptyText: '没有缺失，已全部填写',
+    },
+    {
+      key: 'meta',
+      title: '缺 Meta 描述的文章',
+      count: p.missingMetaDescriptionCount,
+      rows: p.missingMetaDescription,
+      hint: 'Meta 描述为空时文章页回退使用摘要/正文。',
+      emptyText: '没有缺失，已全部填写',
+    },
+    {
+      key: 'og',
+      title: '缺 OG 分享图（或封面）的文章',
+      count: p.missingOgImageCount,
+      rows: p.missingOgImage,
+      hint: 'OgImage 为空时分享卡片回退封面或站点默认分享图。',
+      emptyText: '没有缺失，已全部填写',
+    },
+    {
+      key: 'slug',
+      title: '仍为占位 slug 的文章',
+      count: p.fallbackSlugCount,
+      rows: p.fallbackSlug,
+      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在「网站配置」页用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。与「缺 SEO 标题」是不同指标。',
+      emptyText: '没有占位 slug，全部已回填',
+    },
+  ]
+})
+
+function issueRows(rows: { id: string; title: string; slug: string; publishedAt: string | null }[]) {
+  return rows.map((row) => ({
+    id: row.id,
+    title: row.title,
+    slug: row.slug || '—',
+    publishedAt: fmtDate(row.publishedAt),
+  })) as Record<string, unknown>[]
+}
+const issueColumns = [
+  { key: 'title', label: '文章' },
+  { key: 'slug', label: 'slug' },
+  { key: 'publishedAt', label: '发布时间（本地时区）' },
+]
+
+const siteStatuses = computed(() => {
+  const s = data.value?.site
+  if (!s) return []
+  return [
+    { key: 'description', label: '站点描述', configured: s.siteDescriptionConfigured },
+    { key: 'og', label: '站点默认 OG 图', configured: s.defaultOgImageConfigured },
+    { key: 'google', label: 'Google 站长验证码', configured: s.verificationGoogleConfigured },
+    { key: 'bing', label: 'Bing 站长验证码', configured: s.verificationBingConfigured },
+    { key: 'baidu', label: '百度站长验证码', configured: s.verificationBaiduConfigured },
+  ]
+})
+
+const taxonomyRows = computed(() => {
+  const t = data.value?.taxonomies
+  if (!t) return []
+  return [
+    {
+      kind: '分类',
+      total: t.categoryCount,
+      fallback: t.categoriesFallbackSlug,
+      rows: t.categoriesFallbackSlugList,
+    },
+    {
+      kind: '标签',
+      total: t.tagCount,
+      fallback: t.tagsFallbackSlug,
+      rows: t.tagsFallbackSlugList,
+    },
+    {
+      kind: '专栏',
+      total: t.collectionCount,
+      missing: t.collectionsMissingSlug,
+      rows: t.collectionsMissingSlugList,
+    },
+  ]
+})
+const taxonomySlugRows = computed(() => taxonomyRows.value.filter((t) => 'fallback' in t))
+const collectionSlugRows = computed(() => taxonomyRows.value.filter((t) => 'missing' in t))
+const taxonomyIssueRows = computed(() => {
+  const list: { kind: string; name: string; slug: string; issue: string }[] = []
+  for (const t of taxonomySlugRows.value) {
+    if (!('fallback' in t)) continue
+    for (const item of t.rows) {
+      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '占位 slug' })
+    }
+  }
+  for (const t of collectionSlugRows.value) {
+    for (const item of t.rows) {
+      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '缺 slug' })
+    }
+  }
+  return list as unknown as Record<string, unknown>[]
+})
+const taxonomyColumns = [
+  { key: 'kind', label: '类型' },
+  { key: 'name', label: '名称' },
+  { key: 'slug', label: '当前 slug' },
+  { key: 'issue', label: '问题' },
+]
+const taxonomySummaryColumns = [
+  { key: 'kind', label: '类型' },
+  { key: 'total', label: '总数', align: 'right' as const },
+  { key: 'fallback', label: '占位 slug', align: 'right' as const },
+]
+const collectionSummaryColumns = [
+  { key: 'kind', label: '类型' },
+  { key: 'total', label: '总数', align: 'right' as const },
+  { key: 'missing', label: '缺 slug', align: 'right' as const },
+]
+const taxonomySummaryRows = computed(
+  () =>
+    taxonomySlugRows.value.map((t) => ({
+      kind: t.kind,
+      total: t.total,
+      fallback: 'fallback' in t ? t.fallback : 0,
+    })) as Record<string, unknown>[],
+)
+const collectionSummaryRows = computed(
+  () =>
+    collectionSlugRows.value.map((t) => ({
+      kind: t.kind,
+      total: t.total,
+      missing: 'missing' in t ? t.missing : 0,
+    })) as Record<string, unknown>[],
+)
+const taxonomyIssueCount = computed(() => {
+  const t = data.value?.taxonomies
+  if (!t) return 0
+  return t.categoriesFallbackSlug + t.tagsFallbackSlug + t.collectionsMissingSlug
+})
+const listLimit = computed(() => data.value?.listLimit ?? 50)
+const sitemapParts = computed(() => {
+  const s = data.value?.sitemap
+  if (!s) return []
+  return [
+    { label: '静态页', value: s.staticPageCount },
+    { label: '专栏', value: s.collectionUrlCount },
+    { label: '分类', value: s.categoryUrlCount },
+    { label: '标签', value: s.tagUrlCount },
+    { label: '文章', value: s.postUrlCount },
+  ]
+})
+</script>
+
+<template>
+  <div class="analytics-tab">
+    <div v-if="error && !data" class="banner banner-error" role="alert">
+      <span>{{ error }}</span>
+      <button type="button" class="btn btn-ghost btn-sm" @click="reload">重试</button>
+    </div>
+
+    <div v-else-if="loading && !data" class="skeleton-wrap" aria-hidden="true">
+      <div class="skeleton-kpi-row">
+        <span v-for="n in 5" :key="n" class="skeleton-kpi shimmer" />
+      </div>
+      <span class="skeleton-block shimmer" />
+    </div>
+
+    <template v-else-if="data">
+      <div v-if="error" class="banner banner-error" role="alert">
+        <span>{{ error }}</span>
+        <button type="button" class="btn btn-ghost btn-sm" @click="reload">重试</button>
+      </div>
+
+      <div class="banner banner-info seo-scope-note" role="note">
+        <strong>站内 SEO 数据</strong>：只统计本站文章/分类/标签/专栏的 SEO 字段与 sitemap/robots/rss 状态。
+        按裁定 B14，<strong>未接入 Search Console / Bing / 百度的自动数据</strong>，本页不展示展示量、点击、CTR 或排名，也没有 GSC 图表。
+      </div>
+
+      <div class="seo-meta-row">
+        <AnalyticsMetaLine
+          :updated-at="lastUpdated"
+          :show-data-since="false"
+          :extra="`数据生成时间 ${generatedText}（浏览器本地时区）`"
+        />
+        <button type="button" class="btn btn-ghost btn-sm" :disabled="loading" @click="reload">
+          {{ loading ? '刷新中…' : '刷新' }}
+        </button>
+      </div>
+
+      <section class="panel" aria-labelledby="seo-site-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="seo-site-title" class="panel-title">站点 SEO 配置</h2>
+            <p class="panel-hint">
+              站点名称「{{ data.site.siteName }}」；只返回是否已配置，不回显验证码内容。
+              <RouterLink class="link" to="/admin/site">去「网站配置」完善站点描述/默认 OG 图/站长验证</RouterLink>
+            </p>
+          </div>
+        </div>
+        <div class="status-grid">
+          <div v-for="item in siteStatuses" :key="item.key" class="status-item">
+            <span class="status-label">{{ item.label }}</span>
+            <span class="badge badge-pill" :class="item.configured ? 'badge-success' : 'badge-warning'">
+              {{ item.configured ? '已配置' : '未配置' }}
+            </span>
+          </div>
+        </div>
+      </section>
+
+      <div class="analytics-grid two-cols">
+        <section class="panel" aria-labelledby="seo-links-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="seo-links-title" class="panel-title">sitemap / robots / RSS</h2>
+              <p class="panel-hint">
+                公开端点为匿名访问、由 WebApi 动态生成；规范域名
+                {{ data.links.siteBaseUrl || '未配置（显示站内路径）' }}。
+              </p>
+            </div>
+          </div>
+          <ul class="link-list">
+            <li>
+              <span class="link-label">sitemap</span>
+              <a class="link mono" :href="data.links.sitemap" target="_blank" rel="noopener noreferrer">{{ data.links.sitemap }}</a>
+            </li>
+            <li>
+              <span class="link-label">robots</span>
+              <a class="link mono" :href="data.links.robots" target="_blank" rel="noopener noreferrer">{{ data.links.robots }}</a>
+            </li>
+            <li>
+              <span class="link-label">RSS</span>
+              <a class="link mono" :href="data.links.rss" target="_blank" rel="noopener noreferrer">{{ data.links.rss }}</a>
+            </li>
+          </ul>
+          <p class="panel-hint">
+            sitemap 只含规范 slug 地址与公开内容，不含旧 GUID/草稿/软删/后台路径；缓存 10 分钟并在内容变更时主动失效，不宣称发布后即时可见。
+          </p>
+        </section>
+
+        <section class="panel" aria-labelledby="seo-sitemap-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="seo-sitemap-title" class="panel-title">
+                sitemap URL 数
+                <span class="badge badge-pill badge-brand">{{ formatNumber(data.sitemap.urlCount) }}</span>
+              </h2>
+              <p class="panel-hint">
+                与公开 /sitemap.xml 同一公开规则统计（站内数据）；最后内容修改时间 {{ lastModifiedText }}（浏览器本地时区）。
+              </p>
+            </div>
+          </div>
+          <div class="parts-grid">
+            <div v-for="part in sitemapParts" :key="part.label" class="part-item">
+              <span class="part-label">{{ part.label }}</span>
+              <span class="part-value">{{ formatNumber(part.value) }}</span>
+            </div>
+          </div>
+        </section>
+      </div>
+
+      <div class="kpi-grid">
+        <KpiCard
+          v-for="card in postKpis"
+          :key="card.key"
+          :label="card.label"
+          :value="card.value"
+          :hint="card.hint"
+          :tone="card.tone"
+        />
+      </div>
+
+      <div class="analytics-grid two-cols">
+        <section
+          v-for="section in missingSections"
+          :key="section.key"
+          class="panel"
+          :aria-labelledby="`seo-missing-${section.key}-title`"
+        >
+          <div class="panel-head">
+            <div>
+              <h2 :id="`seo-missing-${section.key}-title`" class="panel-title">
+                {{ section.title }}
+                <span class="badge badge-pill" :class="section.count > 0 ? 'badge-warning' : 'badge-success'">
+                  {{ formatNumber(section.count) }} 篇
+                </span>
+              </h2>
+              <p class="panel-hint">{{ section.hint }}</p>
+            </div>
+          </div>
+          <DataTable
+            :columns="issueColumns"
+            :rows="issueRows(section.rows)"
+            :empty-text="section.count === 0 ? section.emptyText : '仅展示前 ' + listLimit + ' 条'"
+            max-height="320px"
+          >
+            <template #cell-title="{ row }">
+              <RouterLink class="link" :to="`/admin/posts/${row.id}/edit`" :title="String(row.title)">
+                {{ row.title }}
+              </RouterLink>
+            </template>
+          </DataTable>
+          <p v-if="section.count > section.rows.length" class="panel-foot-hint">
+            共 {{ formatNumber(section.count) }} 篇，仅展示前 {{ section.rows.length }} 篇；完整数据可在文章管理逐篇查看。
+          </p>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="seo-taxonomy-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="seo-taxonomy-title" class="panel-title">
+              分类 / 标签占位 slug · 专栏缺 slug
+              <span class="badge badge-pill" :class="taxonomyIssueCount === 0 ? 'badge-success' : 'badge-warning'">
+                {{ taxonomyIssueCount === 0 ? '全部完整' : `待处理 ${taxonomyIssueCount} 个` }}
+              </span>
+            </h2>
+            <p class="panel-hint">
+              分类/标签的 slug 仍为迁移/自动生成的占位形态（category-/tag- 开头 + 12 位 hex）时，可在「网站配置」页用 DeepSeek 回填；回填后旧占位 URL 不保留（无 SlugHistory）。专栏没有自动 fallback，仍按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。
+            </p>
+          </div>
+        </div>
+        <DataTable
+          :columns="taxonomySummaryColumns"
+          :rows="taxonomySummaryRows"
+          caption="分类 / 标签：占位 slug（待回填）"
+          empty-text="暂无分类/标签"
+        />
+        <DataTable
+          class="taxonomy-collection-table"
+          :columns="collectionSummaryColumns"
+          :rows="collectionSummaryRows"
+          caption="专栏：缺 slug（没有自动 fallback）"
+          empty-text="暂无专栏"
+        />
+        <DataTable
+          v-if="taxonomyIssueCount > 0"
+          class="taxonomy-missing-table"
+          :columns="taxonomyColumns"
+          :rows="taxonomyIssueRows"
+          caption="占位 slug / 缺 slug 明细"
+          empty-text="没有占位 slug 或缺失"
+        />
+      </section>
+
+      <p class="analytics-note">
+        说明：本页只读站内 SEO 字段与公开 sitemap 统计；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
+      </p>
+    </template>
+  </div>
+</template>
+
+<style scoped>
+.analytics-tab {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+.kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr));
+  gap: var(--space-3);
+}
+/* 宽屏限制列数：KPI 2–6 列（窄屏由 auto-fit 决定），避免在 1920/2560/3840 被拉成一排超宽小卡 */
+@media (min-width: 1280px) {
+  .kpi-grid {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+}
+@media (min-width: 1700px) {
+  .kpi-grid {
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+@media (min-width: 2300px) {
+  .kpi-grid {
+    grid-template-columns: repeat(6, minmax(0, 1fr));
+  }
+}
+.analytics-grid {
+  display: grid;
+  gap: var(--space-4);
+  min-width: 0;
+}
+/* 宽屏图表 2–3 列封顶：两列网格恒为 2 列（窄屏 1 列），三列网格在宽屏最多 3 列 */
+.analytics-grid.two-cols {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.analytics-grid.three-cols {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+@media (max-width: 1279px) {
+  .analytics-grid.three-cols {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 1023px) {
+  .analytics-grid.two-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+@media (max-width: 767px) {
+  .analytics-grid.three-cols {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+.panel {
+  transition: none;
+  min-width: 0;
+}
+.panel-head {
+  margin-bottom: var(--space-3);
+}
+.panel-title {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+  margin: 0;
+  font: var(--text-body);
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.panel-hint {
+  margin: var(--space-1) 0 0;
+  font: var(--text-caption);
+  color: var(--text-subtle);
+  line-height: 1.7;
+}
+.panel-foot-hint {
+  margin: var(--space-2) 0 0;
+  font: var(--text-caption);
+  color: var(--text-subtle);
+}
+.seo-scope-note {
+  line-height: 1.7;
+}
+.seo-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.status-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: var(--space-3);
+}
+.status-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-raised) 50%, transparent);
+}
+.status-label {
+  font: var(--text-caption);
+  color: var(--text-muted);
+}
+.link-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-2);
+}
+.link-list li {
+  display: flex;
+  align-items: baseline;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.link-label {
+  min-width: 56px;
+  font: var(--text-caption);
+  color: var(--text-subtle);
+}
+.link-list .link {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.parts-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: var(--space-2);
+}
+.part-item {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: var(--space-2) var(--space-3);
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--bg-raised) 50%, transparent);
+}
+.part-label {
+  font: var(--text-caption);
+  color: var(--text-muted);
+}
+.part-value {
+  font: var(--text-body-sm);
+  font-weight: 700;
+  color: var(--text-strong);
+  font-variant-numeric: tabular-nums;
+}
+.taxonomy-missing-table {
+  margin-top: var(--space-3);
+}
+.taxonomy-collection-table {
+  margin-top: var(--space-3);
+}
+.banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  flex-wrap: wrap;
+}
+.skeleton-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+.skeleton-kpi-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: var(--space-3);
+}
+.skeleton-kpi {
+  height: 92px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.skeleton-block {
+  height: 260px;
+  border-radius: var(--radius-lg);
+  background: var(--bg-raised);
+}
+.analytics-note {
+  margin: 0;
+  font: var(--text-caption);
+  color: var(--text-subtle);
+  line-height: 1.7;
+}
+</style>

@@ -2,8 +2,10 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { PostListItemDto } from '@/types'
+import { categoryPath, postPath } from '@/utils/seo'
+import { formatSiteDate } from '@/utils/date'
 
-/** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/浏览 + 标签。
+/** 文章卡片：封面 + 分类徽章 + 标题/摘要 + 日期/阅读 + 标签。
  *
  * 首页和文章列表页共用同一套尺寸（3 列栅格）：封面 16:9、标题 18px（最多两行）、
  * 摘要 15px，卡片宽度由所在容器决定 —— 首页容器更宽，单卡也就比列表页略大一点。
@@ -12,28 +14,32 @@ const props = defineProps<{ post: PostListItemDto }>()
 
 const publishDate = computed(() => {
   if (!props.post.publishedAt) return '未发布'
-  return new Date(props.post.publishedAt).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  })
+  return formatSiteDate(props.post.publishedAt)
 })
 </script>
 
 <template>
-  <RouterLink :to="`/post/${post.id}`" class="post-card card">
+  <RouterLink
+    :to="postPath(post.slug)"
+    class="post-card card"
+    :data-post-id="post.id"
+    :data-post-slug="post.slug"
+  >
     <div class="cover">
       <img v-if="post.coverImage" :src="post.coverImage" :alt="post.title" loading="lazy" />
       <div v-else class="cover-placeholder cover-fallback" />
-      <!-- 分类：可点击，跳到该分类的筛选列表（用全局 .category-badge 与标签徽章区分） -->
+      <!-- 分类：跳到该分类的规范页（用全局 .category-badge 与标签徽章区分）；无 slug 时仅展示 -->
       <RouterLink
-        v-if="post.categoryId"
-        :to="{ path: '/posts', query: { categoryId: post.categoryId } }"
+        v-if="post.categoryId && post.categorySlug"
+        :to="categoryPath(post.categorySlug)"
         class="cover-category category-badge"
         @click.stop
       >
         {{ post.categoryName }}
       </RouterLink>
+      <span v-else-if="post.categoryName" class="cover-category category-badge">
+        {{ post.categoryName }}
+      </span>
     </div>
 
     <div class="card-body">

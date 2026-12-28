@@ -1,51 +1,46 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
-import { useRoute } from 'vue-router'
-import { getCollectionBySlug } from '@/api/collections'
-import { isNotFoundError } from '@/api/http'
-import type { CollectionDetailDto } from '@/types'
+import { computed } from 'vue'
+import { collectionDetailPath } from '@/utils/seo'
+import { trackPageReady } from '@/utils/analytics'
 import { useThemePage, type CollectionDetailPageModel } from '@/ui'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { CollectionDetailRouteData } from '@/ssr/types'
+import type { CollectionDetailDto } from '@/types'
 
 /**
- * 专栏详情数据控制器：按 slug 拉数据，区分「不存在」与「加载失败」。
+ * 专栏详情数据控制器：数据由路由守卫按 slug + `?page=` 预取（服务端分页）；
+ * 不存在/未发布时 entry 为 not-found（SSR 404）。
  */
-const route = useRoute()
-const page = useThemePage('collection-detail')
+const themePage = useThemePage('collection-detail')
+const { route, entry, key, data, loading, notFound, loadFailed, reload } = usePageData<CollectionDetailRouteData>()
 
-const detail = ref<CollectionDetailDto | null>(null)
-const loading = ref(true)
-const notFound = ref(false)
-const loadFailed = ref(false)
+const paged = computed(() => data.value?.detail ?? null)
 
-const slug = computed(() => String(route.params.slug ?? ''))
+/** 适配现有主题 UI 的 CollectionDetailDto 形状：文章列表来自当前页 */
+const detail = computed<CollectionDetailDto | null>(() => {
+  const value = paged.value
+  if (!value) return null
+  return { ...value.collection, posts: value.posts.items }
+})
 
-async function load(s: string) {
-  loading.value = true
-  notFound.value = false
-  loadFailed.value = false
-  detail.value = null
-  try {
-    detail.value = await getCollectionBySlug(s)
-  } catch (e) {
-    // 后端对「不存在」与「未发布且非管理员」都返回 404，避免探测。
-    // 其余错误（网络异常、502/503、500…）是服务端故障，不能当成「专栏不存在」，
-    // 也不把内部错误信息展示到页面上——技术细节只写控制台，页面给中性提示。
-    if (isNotFoundError(e)) {
-      notFound.value = true
-    } else {
-      loadFailed.value = true
-      console.error('[collection-detail] 加载专栏失败：', e)
-    }
-  } finally {
-    loading.value = false
-  }
+const total = computed(() => paged.value?.posts.total ?? 0)
+const currentPage = computed(() => paged.value?.posts.page ?? 1)
+const pageSize = computed(() => paged.value?.posts.pageSize ?? 12)
+const totalPages = computed(() => paged.value?.posts.totalPages ?? 0)
+
+const slug = computed(
+  () => paged.value?.collection.slug || String(route.params.slug ?? ''),
+)
+
+/** 第 N 页链接：`/collections/{slug}?page=N`（第 1 页省略 page） */
+function pageLink(nextPage: number): string {
+  return collectionDetailPath(slug.value, nextPage)
 }
 
 function retry() {
-  void load(slug.value)
+  void reload()
 }
-
-watch(slug, (s) => s && load(s), { immediate: true })
 
 const model = computed<CollectionDetailPageModel>(() => ({
   detail: detail.value,
@@ -53,9 +48,28 @@ const model = computed<CollectionDetailPageModel>(() => ({
   notFound: notFound.value,
   loadFailed: loadFailed.value,
   retry,
+  total: total.value,
+  page: currentPage.value,
+  pageSize: pageSize.value,
+  totalPages: totalPages.value,
+  pageLink,
 }))
+
+useClientReadyEffect(
+  () => {
+    if (entry.value?.status === 'ok' && data.value?.detail) {
+      trackPageReady({
+        routeName: 'collection-detail',
+        targetType: 'collection',
+        targetId: data.value.detail.collection.id,
+        targetSlug: data.value.detail.collection.slug || String(route.params.slug ?? ''),
+      })
+    }
+  },
+  () => [key.value, entry.value?.status],
+)
 </script>
 
 <template>
-  <component :is="page" v-if="page" :model="model" />
+  <component :is="themePage" v-if="themePage" :model="model" />
 </template>

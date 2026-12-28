@@ -1,18 +1,26 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import type { CollectionDetailPageModel } from '@/ui/contracts/pages'
+import { postPath } from '@/utils/seo'
 import PostDetailSkeleton from '@/ui/components/skeleton/PostDetailSkeleton.vue'
 import StateNotice from '../components/StateNotice.vue'
+import PaginationBar from '../components/PaginationBar.vue'
 
 /**
  * 专栏详情页：页头 + 编号文章列表 + 返回列表。
  * 不存在 / 加载失败由数据控制器区分（后端对未发布也返回 404，避免探测）。
  */
-defineProps<{ model: CollectionDetailPageModel }>()
+const props = defineProps<{ model: CollectionDetailPageModel }>()
 
 /** 只展示日期部分（完整 ISO 时间对读者没有意义） */
 function fmtDate(iso: string | null) {
   return iso ? iso.slice(0, 10) : ''
+}
+
+/** 跨页连续编号（两位数）；当前页第 index 篇在专栏中的序号 */
+function orderLabel(index: number): string {
+  const n = (props.model.page - 1) * props.model.pageSize + index + 1
+  return String(n).padStart(2, '0')
 }
 </script>
 
@@ -44,27 +52,45 @@ function fmtDate(iso: string | null) {
           <p class="eyebrow">COLLECTION</p>
         <h1 class="page-title gradient-text">{{ model.detail.title }}</h1>
         <p v-if="model.detail.description" class="page-sub">{{ model.detail.description }}</p>
-        <p class="hint meta">共 {{ model.detail.posts.length }} 篇文章 · 按专栏顺序阅读</p>
+        <p class="hint meta">共 {{ model.total }} 篇文章 · 按专栏顺序阅读</p>
       </header>
 
       <div class="container body">
         <ol v-if="model.detail.posts.length" class="post-list">
           <li v-for="(p, index) in model.detail.posts" :key="p.id" class="post-item card">
-            <span class="order">{{ index + 1 }}</span>
+            <span class="order">{{ orderLabel(index) }}</span>
             <div class="post-main">
-              <RouterLink :to="`/post/${p.id}`" class="post-title">{{ p.title }}</RouterLink>
+              <RouterLink
+                :to="postPath(p.slug)"
+                class="post-title"
+                :data-post-id="p.id"
+                :data-post-slug="p.slug"
+              >{{ p.title }}</RouterLink>
               <p class="post-summary">{{ p.summary }}</p>
               <div class="post-meta">
                 <span>{{ fmtDate(p.publishedAt) }}</span>
                 <span>·</span>
-                <span>{{ p.viewCount }} 次浏览</span>
+                <span>{{ p.viewCount }} 次阅读</span>
               </div>
             </div>
-            <RouterLink :to="`/post/${p.id}`" class="link read-link">阅读 →</RouterLink>
+            <RouterLink
+              :to="postPath(p.slug)"
+              class="link read-link"
+              :data-post-id="p.id"
+              :data-post-slug="p.slug"
+            >阅读 →</RouterLink>
           </li>
         </ol>
 
-        <p v-else class="empty">该专栏还没有文章</p>
+        <p v-else-if="model.total === 0" class="empty">该专栏还没有文章</p>
+        <p v-else class="empty">这一页没有文章，请通过下方分页返回前面的页码。</p>
+
+        <PaginationBar
+          :show-single-page="model.page <= model.totalPages"
+          :page="model.page"
+          :total-pages="model.totalPages"
+          :page-link="model.pageLink"
+        />
 
         <RouterLink to="/collections" class="link link-muted back-link">← 返回专栏列表</RouterLink>
       </div>

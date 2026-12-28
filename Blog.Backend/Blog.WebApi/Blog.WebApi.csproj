@@ -59,6 +59,15 @@
     <Content Include="media-seed\**\*" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <!--
+    离线 IP 地理库（ip2region v4 xdb，约 10.6 MiB，许可证见同目录 LICENSE.md）。
+    随构建复制到输出/发布目录，容器部署无需额外挂载；也可以用环境变量
+    IP2REGION_DB_PATH / 配置 Analytics:Geo:XdbPath 指向外部挂载的新版本文件。
+  -->
+  <ItemGroup>
+    <Content Include="ip2region\**\*" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+  </ItemGroup>
+
   <!-- 构建前杀掉运行中的 Blog.WebApi，避免它锁住输出目录里的 DLL 导致 copy 失败 -->
   <Target Name="KillRunningBlogWebApi" BeforeTargets="Build" Condition="'$(OS)' == 'Windows_NT'">
     <Message Text="Killing running Blog.WebApi process to free DLL handles..." Importance="high" />

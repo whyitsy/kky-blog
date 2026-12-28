@@ -1,40 +1,30 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { useRoute, useRouter } from 'vue-router'
-import { getPostDetail } from '@/api/posts'
-import { isNotFoundError } from '@/api/http'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { useRouter } from 'vue-router'
 import { renderMarkdown } from '@/utils/markdown'
-import { DEFAULT_SITE_NAME } from '@/utils/site'
-import { useSiteStore } from '@/stores/site'
-import type { PostDetailDto } from '@/types'
+import { formatSiteDate } from '@/utils/date'
+import { trackPageReady } from '@/utils/analytics'
 import { useThemePage, type PostDetailPageModel, type TocItem } from '@/ui'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { PostDetailRouteData } from '@/ssr/types'
 
 /**
- * 文章详情数据控制器：拉数据、渲染并净化正文、生成目录、跟踪滚动高亮/阅读进度，
- * 把展示所需的一切组装成 `PostDetailPageModel`。
+ * 文章详情数据控制器：数据由路由守卫预取（SSR 用只读 by-slug 接口，不计数），
+ * 这里负责渲染并净化正文、生成目录、跟踪滚动高亮/阅读进度，把展示所需内容组装成
+ * `PostDetailPageModel`。标题/meta/canonical/JSON-LD 统一由 App.vue 的 head 管理器输出。
  */
-const route = useRoute()
 const router = useRouter()
-const site = useSiteStore()
-
-/** 当前主题提供的文章详情页组件 */
 const page = useThemePage('post-detail')
+const { entry, key, data, notFound, loadFailed, loading, reload } = usePageData<PostDetailRouteData>()
 
-const post = ref<PostDetailDto | null>(null)
-const loading = ref(true)
-const notFound = ref(false)
-const loadFailed = ref(false)
-
-const toc = ref<TocItem[]>([])
+const post = computed(() => data.value?.post ?? null)
 const activeHeading = ref('')
 const readProgress = ref(0)
 
 /**
  * 给渲染后的 `<h2>/<h3>` 依次补 `id="heading-N"`。
- *
- * 在**渲染结果字符串**上做（而不是挂载后查询 `.article-body h2`）：
- * 锚点由数据层注入，任何主题直接 `v-html` 都天然可跳转，不再依赖某个主题的 DOM 结构。
- * 顺序与 `buildToc()` 解析 markdown 的顺序一致。
+ * 在渲染结果字符串上做（而不是挂载后查 DOM）：锚点由数据层注入，任何主题直接 v-html 都可跳转。
  */
 function injectHeadingIds(html: string): string {
   if (!html) return ''
@@ -51,48 +41,19 @@ const renderedContent = computed(() => {
   return injectHeadingIds(renderMarkdown(post.value.content))
 })
 
-async function load(id: string) {
-  loading.value = true
-  notFound.value = false
-  loadFailed.value = false
-  post.value = null
-  try {
-    post.value = await getPostDetail(id)
-
-    // 异步回来时可能已经切到别的页面：只有仍停在同一条详情路由上才覆盖标题，
-    // 否则会把新页面的标题又改回上一篇文章。
-    if (route.name === 'post-detail' && String(route.params.id ?? '') === id) {
-      document.title = `${post.value.title} - ${site.config?.siteName || DEFAULT_SITE_NAME}`
-    }
-    buildToc()
-  } catch (e) {
-    // 只有真正的「不存在」（业务码 4040 / 裸 404）才是 404 页；
-    // 服务端故障与网络异常要说成加载失败，不能误导用户以为文章没了。
-    if (isNotFoundError(e)) {
-      notFound.value = true
-    } else {
-      loadFailed.value = true
-      console.error('[post-detail] 加载文章失败：', e)
-    }
-  } finally {
-    loading.value = false
-  }
-}
-
 /**
  * 从 markdown 提取 h2/h3 生成目录（与 injectHeadingIds 的编号顺序一致）。
- *
- * 必须跳过围栏代码块：正文里出现的 ``` ``` 段落中的 `## 注释` 是代码而不是标题，
- * 旧实现用裸正则会在目录里生成「幽灵条目」，点进去还找不到对应 heading。
+ * 必须跳过围栏代码块：代码里的 `## 注释` 不是标题。
+ * 用 computed 而不是 load 后手工 build，SSR 渲染时同样能输出目录。
  */
-function buildToc() {
-  if (!post.value) return
+const computedToc = computed<TocItem[]>(() => {
+  const content = post.value?.content ?? ''
+  if (!content) return []
   const items: TocItem[] = []
   let inFence = false
   let fenceMarker = ''
   let idx = 0
-
-  for (const line of post.value.content.split(/\r?\n/)) {
+  for (const line of content.split(/\r?\n/)) {
     const fence = line.match(/^\s*(`{3,}|~{3,})/)
     if (fence) {
       const marker = fence[1]!
@@ -105,7 +66,6 @@ function buildToc() {
       continue
     }
     if (inFence) continue
-
     const heading = line.match(/^(#{2,3})\s+(.+)$/)
     if (!heading) continue
     items.push({
@@ -114,16 +74,15 @@ function buildToc() {
       level: heading[1]!.length,
     })
   }
-  toc.value = items
-}
+  return items
+})
+
+const toc = computedToc
 
 function onScroll() {
-  // 阅读进度
   const el = document.documentElement
   const total = el.scrollHeight - el.clientHeight
   readProgress.value = total > 0 ? Math.min(100, Math.round((window.scrollY / total) * 100)) : 0
-
-  // 目录高亮：按 toc 的 id 逐个取元素（不再依赖某主题正文的 class 结构）
   let current = ''
   for (const item of toc.value) {
     const heading = document.getElementById(item.id)
@@ -137,7 +96,7 @@ function scrollToHeading(id: string) {
 }
 
 function retry() {
-  void load(String(route.params.id ?? ''))
+  void reload()
 }
 
 /** 返回：有站内历史就后退，直接打开详情页时回文章列表（避免退到站外） */
@@ -146,24 +105,14 @@ function goBack() {
   else router.push({ name: 'post-list' })
 }
 
-watch(() => route.params.id, (id) => id && load(String(id)))
-
 onMounted(() => {
-  load(String(route.params.id))
   window.addEventListener('scroll', onScroll, { passive: true })
 })
-onBeforeUnmount(() => window.removeEventListener('scroll', onScroll))
+onBeforeUnmount(() => {
+  window.removeEventListener('scroll', onScroll)
+})
 
-function formatDate(iso: string | null) {
-  if (!iso) return ''
-  return new Date(iso).toLocaleDateString('zh-CN', {
-    year: 'numeric',
-    month: '2-digit',
-    day: '2-digit',
-  })
-}
-
-const publishedLabel = computed(() => formatDate(post.value?.publishedAt ?? null))
+const publishedLabel = computed(() => formatSiteDate(post.value?.publishedAt ?? null))
 const readMinutes = computed(() =>
   post.value ? Math.max(1, Math.round(post.value.wordCount / 400)) : 0,
 )
@@ -183,6 +132,21 @@ const model = computed<PostDetailPageModel>(() => ({
   goBack,
   scrollToHeading,
 }))
+
+useClientReadyEffect(
+  () => {
+    if (entry.value?.status === 'ok' && post.value) {
+      // 数据就绪后上报 page_view（带文章 id/slug）；slug 以接口数据为准
+      trackPageReady({
+        routeName: 'post-detail',
+        targetType: 'post',
+        targetId: post.value.id,
+        targetSlug: post.value.slug,
+      })
+    }
+  },
+  () => [key.value, entry.value?.status],
+)
 </script>
 
 <template>

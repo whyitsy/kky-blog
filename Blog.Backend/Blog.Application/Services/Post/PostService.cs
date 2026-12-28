@@ -1,6 +1,7 @@
 using Blog.Application.Common;
 using Blog.Application.Common.Exceptions;
 using Blog.Application.Interfaces;
+using Blog.Application.Services.Seo;
 using Blog.Domain.Entities;
 using Blog.Domain.IRepository;
 using PostEntity = Blog.Domain.Entities.Post;
@@ -14,6 +15,8 @@ namespace Blog.Application.Services.Post
         private static readonly TimeSpan ListCacheTtl = TimeSpan.FromMinutes(5);
         private static readonly TimeSpan DetailCacheTtl = TimeSpan.FromMinutes(10);
         private static readonly TimeSpan ArchiveCacheTtl = TimeSpan.FromMinutes(30);
+        private const int ArchiveDefaultPageSize = 6;
+        private const int ArchiveMaxPageSize = 24;
 
         private readonly IPostQueryRepository _postQuery;
         private readonly IPostRepository _posts;
@@ -24,6 +27,7 @@ namespace Blog.Application.Services.Post
         private readonly IUnitOfWork _uow;
         private readonly ICacheService _cache;
         private readonly ICurrentUser _currentUser;
+        private readonly ISlugGenerator _slugGenerator;
 
         public PostService(
             IPostQueryRepository postQuery,
@@ -34,7 +38,8 @@ namespace Blog.Application.Services.Post
             ICollectionRepository collections,
             IUnitOfWork uow,
             ICacheService cache,
-            ICurrentUser currentUser)
+            ICurrentUser currentUser,
+            ISlugGenerator slugGenerator)
         {
             _postQuery = postQuery;
             _posts = posts;
@@ -45,6 +50,7 @@ namespace Blog.Application.Services.Post
             _uow = uow;
             _cache = cache;
             _currentUser = currentUser;
+            _slugGenerator = slugGenerator;
         }
 
         public Task<PagedResult<PostCardDto>> GetPagedAsync(PostQueryRequest query, CancellationToken cancellationToken = default)
@@ -78,18 +84,42 @@ namespace Blog.Application.Services.Post
         }
 
         /// <summary>
-        /// 详情（**计数**）：每次调用浏览量 +1。用于公开文章页。
+        /// 详情（只读）。A06/B12 裁定后，公开读取不再在 GET 时自增 ViewCount：
+        /// 浏览计数由埋点事件经 <c>PostViewCountMaterializer</c> 周期物化，避免刷新/爬虫直接污染计数。
         /// </summary>
         public Task<PostDetailDto?> GetDetailAsync(Guid id, CancellationToken cancellationToken = default) =>
-            GetDetailInternalAsync(id, countView: true, cancellationToken);
+            GetDetailInternalAsync(id, cancellationToken);
 
         /// <summary>
-        /// 详情（**不计数**）：管理端/编辑页取数据用，避免后台操作污染浏览量。
+        /// 详情（只读）：管理端/编辑页取数据用；与 GetDetailAsync 当前行为一致，保留独立语义。
         /// </summary>
         public Task<PostDetailDto?> GetDetailReadonlyAsync(Guid id, CancellationToken cancellationToken = default) =>
-            GetDetailInternalAsync(id, countView: false, cancellationToken);
+            GetDetailInternalAsync(id, cancellationToken);
 
-        private async Task<PostDetailDto?> GetDetailInternalAsync(Guid id, bool countView, CancellationToken cancellationToken)
+        /// <summary>
+        /// 按 slug 取详情（**公开只读、不计数**）：供 SSR/爬虫/公开页读取。
+        /// 与 <see cref="GetDetailAsync"/> 的差异：
+        ///   - 不增加 ViewCount，也不写任何分析事件；
+        ///   - 只返回已发布文章（草稿/不存在统一返回 null → 对外 404，不暴露存在性）；
+        ///   - 独立缓存键（<see cref="CacheKeys.PostDetailBySlug"/>），随文章变更一起失效。
+        /// </summary>
+        public async Task<PostDetailDto?> GetDetailBySlugAsync(string slug, CancellationToken cancellationToken = default)
+        {
+            var normalized = SlugRules.Normalize(slug);
+            if (!SlugRules.IsValid(normalized)) return null;
+
+            var detail = await _cache.GetOrCreateAsync(
+                CacheKeys.PostDetailBySlug(normalized),
+                ct => _postQuery.GetDetailBySlugAsync(normalized, ct),
+                DetailCacheTtl,
+                cacheNull: false,
+                cancellationToken);
+
+            // 查询侧已过滤 PublishedAt != null；这里再守一道，避免未来查询改动导致草稿泄漏。
+            return detail is { PublishedAt: not null } ? detail : null;
+        }
+
+        private async Task<PostDetailDto?> GetDetailInternalAsync(Guid id, CancellationToken cancellationToken)
         {
             var detail = await _cache.GetOrCreateAsync(
                 CacheKeys.PostDetail(id),
@@ -104,14 +134,10 @@ namespace Blog.Application.Services.Post
             if (!detail.PublishedAt.HasValue && !CanReadUnpublished(detail))
                 throw new BusinessException("文章不存在", ErrorCodes.NotFound);
 
-            if (!countView) return detail;
-
-            // 浏览量：DB 原子自增（跳过乐观锁，避免高频访问产生并发冲突），同步刷新缓存值
-            await _posts.IncrementViewCountAsync(id);
-            var updated = detail with { ViewCount = detail.ViewCount + 1 };
-            await _cache.SetAsync(CacheKeys.PostDetail(id), updated, DetailCacheTtl, cancellationToken);
-
-            return updated;
+            // 注意：这里**不再**自增 ViewCount。旧行为会让每个 GET（含爬虫/刷新/SSR 预取）
+            // 都污染计数，且与事件口径冲突。A06：切换日前的值保留为历史基线；
+            // 之后的“文章打开”由 AnalyticsEvents 经 PostViewCountMaterializer 周期累加。
+            return detail;
         }
 
         public async Task<List<ArchiveGroupDto>> GetArchivesAsync(CancellationToken cancellationToken = default)
@@ -126,9 +152,22 @@ namespace Blog.Application.Services.Post
             return archives ?? [];
         }
 
+        public Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default)
+        {
+            var normalizedPage = page < 1 ? 1 : page;
+            // 归档分页 pageSize：默认 6，最小 1，最大 24；< 1 按缺省处理，超过上限取上限。
+            var normalizedPageSize = pageSize < 1
+                ? ArchiveDefaultPageSize
+                : pageSize > ArchiveMaxPageSize ? ArchiveMaxPageSize : pageSize;
+
+            // 不做缓存：分组计数已下推到数据库按月聚合、仅取当前页文章；
+            // 不新增缓存键，文章发布/下线/删除后不会读到旧的归档分页结果。
+            return _postQuery.GetArchivesPagedAsync(normalizedPage, normalizedPageSize, cancellationToken);
+        }
+
         public async Task<PostDetailDto> CreateAsync(CreatePostRequest request, CancellationToken cancellationToken = default)
         {
-            ValidateInput(request.Title, request.Content, request.Summary);
+            ValidateInput(request.Title, request.Content, request.Summary, request.SeoTitle, request.MetaDescription);
 
             // 未登录不允许创建（无认证时角色为 null）
             if (!_currentUser.IsAuthenticated)
@@ -151,7 +190,14 @@ namespace Blog.Application.Services.Post
                 // 封面只接受本站上传的地址（同头像，详见 MediaPath 的说明）
                 MediaPath.Validate(request.CoverImage, "封面"),
                 createdByUserId: _currentUser.UserId,
-                publishNow: request.Publish);
+                publishNow: request.Publish,
+                seoTitle: SlugRules.NormalizeOptional(request.SeoTitle),
+                metaDescription: SlugRules.NormalizeOptional(request.MetaDescription),
+                ogImage: NormalizeOgImage(request.OgImage));
+
+            // slug：显式传入 → 校验+冲突 4003；留空 → DeepSeek 生成，失败回退 post-{Id前12位hex}
+            var slug = await ResolveCreateSlugAsync(request.Slug, request.Title, post.Id, cancellationToken);
+            post.UpdateSlug(slug);
 
             await ApplyTagsAsync(post, request.TagIds, cancellationToken);
             await ApplyCollectionsAsync(post, request.CollectionIds, cancellationToken);
@@ -165,7 +211,7 @@ namespace Blog.Application.Services.Post
 
         public async Task<PostDetailDto> UpdateAsync(Guid id, UpdatePostRequest request, CancellationToken cancellationToken = default)
         {
-            ValidateInput(request.Title, request.Content, request.Summary);
+            ValidateInput(request.Title, request.Content, request.Summary, request.SeoTitle, request.MetaDescription);
 
             var post = await _posts.GetByIdAsync(id, cancellationToken)
                 ?? throw new BusinessException("文章不存在", ErrorCodes.NotFound);
@@ -175,12 +221,25 @@ namespace Blog.Application.Services.Post
             // 乐观锁：以客户端版本号为基准，UPDATE ... WHERE "Version" = @expected
             _posts.ApplyOptimisticVersion(post, ValidateVersion(request.Version));
 
+            var slug = await ResolveUpdateSlugAsync(post, request.Slug, request.Title, cancellationToken);
+
+            // SEO 字段：null = 保留原值（不让旧管理端调用清空 SEO）；空字符串 = 清空
+            var seoTitle = request.SeoTitle is null ? post.SeoTitle : SlugRules.NormalizeOptional(request.SeoTitle);
+            var metaDescription = request.MetaDescription is null
+                ? post.MetaDescription
+                : SlugRules.NormalizeOptional(request.MetaDescription);
+            var ogImage = request.OgImage is null ? post.OgImage : NormalizeOgImage(request.OgImage);
+
             post.Update(
                 request.Title,
                 request.Content,
                 request.Summary,
                 request.CategoryId,
-                MediaPath.Validate(request.CoverImage, "封面"));
+                MediaPath.Validate(request.CoverImage, "封面"),
+                slug,
+                seoTitle,
+                metaDescription,
+                ogImage);
             await ApplyTagsAsync(post, request.TagIds, cancellationToken);
             await ApplyCollectionsAsync(post, request.CollectionIds, cancellationToken);
 
@@ -355,9 +414,10 @@ namespace Blog.Application.Services.Post
 
         private Task InvalidatePostCachesAsync(CancellationToken cancellationToken)
         {
-            // 文章变更影响所有列表/详情/归档与统计缓存
+            // 文章变更影响所有列表/详情/归档、sitemap/RSS 与统计缓存
             return Task.WhenAll(
                 _cache.RemoveByPrefixAsync(CacheKeys.PostsPrefix, cancellationToken),
+                _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken),
                 _cache.RemoveAsync(CacheKeys.SiteStats, cancellationToken));
         }
 
@@ -382,7 +442,8 @@ namespace Blog.Application.Services.Post
         /// 于是超长时一路穿到数据库，抛 <c>DbUpdateException</c>，
         /// 用户看到的是「服务器内部错误」而不是「摘要太长了」。</para>
         /// </summary>
-        private static void ValidateInput(string title, string content, string? summary)
+        private static void ValidateInput(string title, string content, string? summary,
+            string? seoTitle = null, string? metaDescription = null)
         {
             if (string.IsNullOrWhiteSpace(title))
                 throw new BusinessException("标题不能为空", ErrorCodes.InvalidArgument);
@@ -392,6 +453,73 @@ namespace Blog.Application.Services.Post
                 throw new BusinessException("内容不能为空", ErrorCodes.InvalidArgument);
 
             FieldLimits.EnsureLength(summary, FieldLimits.PostSummary, "摘要");
+            FieldLimits.EnsureLength(seoTitle, FieldLimits.PostSeoTitle, "SEO 标题");
+            FieldLimits.EnsureLength(metaDescription, FieldLimits.PostMetaDescription, "Meta 描述");
+        }
+
+        /// <summary>
+        /// OG 图：只允许本站媒体地址（复用 MediaPath 白名单）；空值归一化为 null。
+        /// 写入前校验，非法即 4001。
+        /// </summary>
+        private static string? NormalizeOgImage(string? ogImage)
+        {
+            if (string.IsNullOrWhiteSpace(ogImage)) return null;
+            return MediaPath.Validate(ogImage, "OG 图");
+        }
+
+        /// <summary>创建时的 slug：显式 → 校验/唯一；留空 → 自动生成（DeepSeek → fallback）</summary>
+        private async Task<string> ResolveCreateSlugAsync(string? requestedSlug, string title, Guid postId,
+            CancellationToken cancellationToken)
+        {
+            if (!string.IsNullOrWhiteSpace(requestedSlug))
+            {
+                return await SlugResolver.ResolveExplicitAsync(
+                    requestedSlug,
+                    "文章 slug",
+                    candidate => _posts.ExistsBySlugAsync(candidate, excludeId: null, cancellationToken),
+                    cancellationToken);
+            }
+
+            return await SlugResolver.GenerateAsync(
+                _slugGenerator,
+                SlugEntityKind.Post,
+                title,
+                SlugRules.PostFallbackPrefix,
+                postId,
+                candidate => _posts.ExistsBySlugAsync(candidate, excludeId: null, cancellationToken),
+                cancellationToken);
+        }
+
+        /// <summary>
+        /// 更新时的 slug：null/空白 → 保留原 slug（不自动改写已有地址）；
+        /// 显式传入 → 校验，若与原值不同则检查冲突（4003）。
+        /// </summary>
+        private async Task<string> ResolveUpdateSlugAsync(PostEntity post, string? requestedSlug, string title,
+            CancellationToken cancellationToken)
+        {
+            if (string.IsNullOrWhiteSpace(requestedSlug))
+            {
+                if (!string.IsNullOrWhiteSpace(post.Slug)) return post.Slug;
+
+                // 兼容极端情况（历史/异常数据 slug 为空）：补一个，不阻塞保存
+                return await SlugResolver.GenerateAsync(
+                    _slugGenerator,
+                    SlugEntityKind.Post,
+                    title,
+                    SlugRules.PostFallbackPrefix,
+                    post.Id,
+                    candidate => _posts.ExistsBySlugAsync(candidate, excludeId: post.Id, cancellationToken),
+                    cancellationToken);
+            }
+
+            var normalized = SlugRules.ValidateExplicit(requestedSlug, "文章 slug");
+            if (string.Equals(normalized, post.Slug, StringComparison.Ordinal)) return post.Slug;
+
+            return await SlugResolver.ResolveExplicitAsync(
+                normalized,
+                "文章 slug",
+                candidate => _posts.ExistsBySlugAsync(candidate, excludeId: post.Id, cancellationToken),
+                cancellationToken);
         }
     }
 }

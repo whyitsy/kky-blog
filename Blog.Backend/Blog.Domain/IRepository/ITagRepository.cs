@@ -6,6 +6,7 @@ namespace Blog.Domain.IRepository
     {
         Task<List<Tag>> GetByIdsAsync(IEnumerable<Guid> ids, CancellationToken cancellationToken = default);
         Task<bool> ExistsByNameAsync(string name, Guid? excludeId = null, CancellationToken cancellationToken = default);
+        Task<bool> ExistsBySlugAsync(string slug, Guid? excludeId = null, CancellationToken cancellationToken = default);
         Task<int> CountPostsAsync(Guid tagId, CancellationToken cancellationToken = default);
     }
 }

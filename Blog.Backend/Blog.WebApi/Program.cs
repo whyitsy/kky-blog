@@ -209,6 +209,36 @@ try
     builder.Services.AddApplication();
     builder.Services.AddInfrastructure(builder.Configuration);
 
+    // ---------------------------------------------------------------- 规范域名（SEO）
+    // 公开 SEO 端点（sitemap/robots/rss）与后续 SSR 使用的规范域名来自配置 Site:PublicBaseUrl，
+    // 不存数据库、不硬编码生产域名：
+    //   - 开发环境缺省 http://localhost:8080；
+    //   - 非开发环境必须显式配置（Site__PublicBaseUrl），缺失/非法直接拒绝启动，
+    //     避免生成 localhost 链接或错误的 canonical/sitemap。
+    if (string.IsNullOrWhiteSpace(builder.Configuration[SiteOptions.PublicBaseUrlKey]))
+    {
+        if (builder.Environment.IsDevelopment())
+        {
+            builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                [SiteOptions.PublicBaseUrlKey] = SiteOptions.DevelopmentDefaultBaseUrl,
+            });
+        }
+        else
+        {
+            throw new InvalidOperationException(
+                "未配置 Site:PublicBaseUrl（环境变量 Site__PublicBaseUrl）。" +
+                "公开站点必须提供规范域名，禁止生成 localhost 链接。\n" +
+                "开发环境可在 appsettings.Development.json 配置 http://localhost:8080；" +
+                "生产环境请在服务器 .env 设置 SITE_PUBLIC_BASE_URL 并映射为 Site__PublicBaseUrl。");
+        }
+    }
+
+    new SiteOptions
+    {
+        PublicBaseUrl = builder.Configuration[SiteOptions.PublicBaseUrlKey] ?? string.Empty,
+    }.ValidatePublicBaseUrl();
+
     // 健康检查：对外只回 Healthy / Unhealthy，详情写日志（见 HealthChecks/HealthCheckSetup.cs）。
     builder.Services.AddBlogHealthChecks();
 
@@ -372,4 +402,3 @@ internal static class UnifiedJsonOptions
 // 用 InternalsVisibleTo 而不是 `public partial class Program;`——后者会**再声明一个空的 Program 类**，
 // 与顶层语句生成的 Program 冲突，导致工厂拿到空入口、报 "no web application was configured"。
 // 授权见 Blog.WebApi.csproj 的 AssemblyAttribute。
-

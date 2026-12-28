@@ -1,10 +1,12 @@
 <script setup lang="ts">
+import { RouterLink } from 'vue-router'
 import type { TaxonomyPageModel } from '@/ui/contracts/pages'
 import TaxonomySkeleton from '@/ui/components/skeleton/TaxonomySkeleton.vue'
 
 /**
  * 标签墙 / 分类墙（同一个页面组件，按 `model.kind` 决定文案）。
- * 点击项通过 `model.onSelect` 交回数据控制器做路由跳转。
+ * 每个条目是真正的 `<RouterLink>`（`model.items[].to` 指向 `/categories/{slug}` 或 `/tags/{slug}`），
+ * 保留胶囊按钮视觉，但不依赖 JS 点击事件，便于抓取与无 JS 访问。
  */
 defineProps<{ model: TaxonomyPageModel }>()
 </script>
@@ -25,15 +27,15 @@ defineProps<{ model: TaxonomyPageModel }>()
       </p>
 
       <div v-else class="wall">
-        <button
+        <RouterLink
           v-for="item in model.items"
           :key="item.id"
+          :to="item.to"
           class="btn wall-btn"
-          @click="model.onSelect(item.id)"
         >
           <span class="wall-name">{{ item.name }}</span>
           <span class="wall-count">{{ item.count }}</span>
-        </button>
+        </RouterLink>
       </div>
     </div>
   </div>

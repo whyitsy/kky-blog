@@ -1,3 +1,5 @@
+using Blog.Application.Common;
+
 namespace Blog.Application.Services.Collection
 {
     /// <summary>专栏列表项（含文章数，Version 为乐观锁版本号）</summary>
@@ -29,10 +31,20 @@ namespace Blog.Application.Services.Collection
         List<CollectionPostItemDto> Posts
     );
 
+    /// <summary>
+    /// 专栏详情分页：专栏元数据（与 <see cref="CollectionDto"/> 相同）+
+    /// 该专栏下已发布文章的分页结果。PostCount 为已发布文章总数（不是当前页条数）。
+    /// </summary>
+    public record CollectionDetailPagedDto(
+        CollectionDto Collection,
+        PagedResult<CollectionPostItemDto> Posts
+    );
+
     /// <summary>专栏内的文章条目（按 PostCollection.SortOrder 排序）</summary>
     public record CollectionPostItemDto(
         Guid Id,
         string Title,
+        string Slug,
         string Summary,
         string CoverImage,
         DateTimeOffset? PublishedAt,

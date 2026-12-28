@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { getMe } from '@/api/auth'
 import type { AuthUser, LoginResponse, UserRole } from '@/types'
+import { isSessionExpired } from '@/utils/authSession'
 
 /**
  * token 与用户信息的持久化键。
@@ -25,7 +26,7 @@ const EXPIRES_KEY = 'blog-auth-expires'
  * 于是刚登录就被踢出去 —— 一个只有改配置才会暴露的隐蔽缺陷。
  * 固定间隔轮询既没有这个上限问题，实现也更简单。
  */
-const EXPIRY_POLL_MS = 30_000
+const EXPIRY_POLL_MS = 10_000
 
 /**
  * 到期处理器（由 `main.ts` 注入：清理登录态 + 跳登录页）。
@@ -63,27 +64,6 @@ export const useAuthStore = defineStore('auth', {
   }),
 
   getters: {
-    /**
-     * token 是否**本地已过期**。
-     *
-     * 只看本地时间戳，不请求后端 —— 它要能被路由守卫在每次导航时同步调用。
-     * 注意这是「已过期」而不是「仍有效」：时钟偏差、后端提前作废（改密/停用/注销）
-     * 都不在这里判断，那些由后端 401 + onUnauthorized 兜底。
-     */
-    isExpired: (s): boolean =>
-      Boolean(s.expiresAt) && new Date(s.expiresAt).getTime() <= Date.now(),
-
-    /**
-     * 是否处于可用的登录态。
-     *
-     * ⚠️ **必须叠加 `!isExpired`**：只看 `token && user` 的话，token 过期后本地
-     * 依然算「已登录」，守卫会放行到后台页面，然后由某个 API 的 401 才把人踢走 ——
-     * 表现为「后台页面进去了但一片空白/无权限」，而不是干净地重定向到登录页。
-     */
-    isAuthenticated(): boolean {
-      return Boolean(this.token && this.user) && !this.isExpired
-    },
-
     role: (s): UserRole | null => s.user?.role ?? null,
 
     isAdmin(): boolean {
@@ -99,6 +79,30 @@ export const useAuthStore = defineStore('auth', {
   },
 
   actions: {
+    /**
+     * token 是否**本地已过期**（每次调用重新读取当前时间）。
+     *
+     * ⚠️ 必须是 action 而不是 getter：Pinia getter 是 computed，而 `Date.now()` 不是
+     * 响应式依赖。写成 getter 时第一次求值后结果会被缓存，时间流逝不会让它重新计算；
+     * 定时器和路由守卫因此一直读到 `false`，到期后既不主动登出也不跳登录页。
+     *
+     * 只看本地时间戳，不请求后端；后端提前作废（改密/停用/注销）仍由 401 兜底。
+     */
+    isExpired(): boolean {
+      return isSessionExpired(this.expiresAt)
+    },
+
+    /**
+     * 是否处于可用的登录态。
+     *
+     * ⚠️ 必须叠加 `!isExpired()`：只看 `token && user` 的话，token 过期后本地依然算
+     * 「已登录」，守卫会放行到后台页面，然后由某个 API 的 401 才把人踢走。
+     * 同理不能写成依赖时间的 getter（computed 缓存），否则过期后仍会返回 true。
+     */
+    isAuthenticated(): boolean {
+      return Boolean(this.token && this.user) && !this.isExpired()
+    },
+
     /**
      * 保存登录结果。
      *
@@ -142,7 +146,7 @@ export const useAuthStore = defineStore('auth', {
       if (!this.token || !this.expiresAt) return
 
       this.expiryTimer = setInterval(() => {
-        if (!this.isExpired) return
+        if (!this.isExpired()) return
 
         this.clear() // 内部会停掉轮询
         expiryHandler?.()
@@ -168,7 +172,7 @@ export const useAuthStore = defineStore('auth', {
       }
 
       // 本地已知过期 -> 直接清理，省一次请求
-      if (this.isExpired) {
+      if (this.isExpired()) {
         this.clear()
         return
       }

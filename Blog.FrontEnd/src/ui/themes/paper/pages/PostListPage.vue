@@ -2,6 +2,7 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { PostListPageModel } from '@/ui/contracts/pages'
+import { categoryPath, postPath } from '@/utils/seo'
 import PaperPageHead from '../components/PaperPageHead.vue'
 import PaperPager from '../components/PaperPager.vue'
 import { shortDate } from '../format'
@@ -23,9 +24,6 @@ function indexLabel(index: number): string {
   return String(startIndex.value + index + 1).padStart(2, '0')
 }
 
-function goPage(page: number): void {
-  props.model.goPage(page)
-}
 </script>
 
 <template>
@@ -62,12 +60,24 @@ function goPage(page: number): void {
           <li v-for="(item, index) in items" :key="item.id" class="pp-index-row">
             <span class="pp-index-num">{{ indexLabel(index) }}</span>
             <span class="pp-index-main">
-              <RouterLink :to="`/post/${item.id}`" class="pp-index-title">{{ item.title }}</RouterLink>
+              <RouterLink
+                :to="postPath(item.slug)"
+                class="pp-index-title"
+                :data-post-id="item.id"
+                :data-post-slug="item.slug"
+              >{{ item.title }}</RouterLink>
               <span class="pp-index-mobile-meta">
                 {{ item.categoryName || '随笔' }} · {{ shortDate(item.publishedAt) }}
               </span>
             </span>
-            <span class="pp-index-cat pp-col-cat">{{ item.categoryName || '随笔' }}</span>
+            <RouterLink
+              v-if="item.categoryName && item.categorySlug"
+              :to="categoryPath(item.categorySlug)"
+              class="pp-index-cat pp-col-cat"
+            >
+              {{ item.categoryName }}
+            </RouterLink>
+            <span v-else class="pp-index-cat pp-col-cat">{{ item.categoryName || '随笔' }}</span>
             <time class="pp-index-date pp-col-date" :datetime="item.publishedAt ?? undefined">
                 {{ shortDate(item.publishedAt) }}
               </time>
@@ -75,7 +85,11 @@ function goPage(page: number): void {
         </ol>
       </div>
 
-      <PaperPager :page="result?.page ?? 1" :total-pages="totalPages" @change="goPage" />
+      <PaperPager
+        :page="result?.page ?? 1"
+        :total-pages="totalPages"
+        :page-link="model.pageLink"
+      />
     </template>
   </div>
 </template>
@@ -149,6 +163,10 @@ function goPage(page: number): void {
   color: var(--text-muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.pp-index-cat:hover {
+  color: var(--brand-500);
 }
 
 .pp-index-date {

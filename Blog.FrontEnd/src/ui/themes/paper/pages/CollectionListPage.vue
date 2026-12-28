@@ -2,7 +2,9 @@
 import { computed } from 'vue'
 import { RouterLink } from 'vue-router'
 import type { CollectionListPageModel } from '@/ui/contracts/pages'
+import { collectionDetailPath } from '@/utils/seo'
 import PaperPageHead from '../components/PaperPageHead.vue'
+import PaperPager from '../components/PaperPager.vue'
 import { pad2 } from '../format'
 
 /**
@@ -24,7 +26,7 @@ const collections = computed(() => props.model.collections)
       subtitle="把多篇文章编成一个系列，按顺序读下去。"
     >
       <template #meta>
-        <span>{{ collections.length }} 个系列</span>
+        <span>{{ model.total }} 个系列</span>
       </template>
     </PaperPageHead>
 
@@ -42,7 +44,7 @@ const collections = computed(() => props.model.collections)
 
     <ol v-else class="pp-collection-list">
       <li v-for="(collection, index) in collections" :key="collection.id" class="pp-collection">
-        <RouterLink :to="`/collections/${collection.slug}`" class="pp-collection-link">
+        <RouterLink :to="collectionDetailPath(collection.slug)" class="pp-collection-link">
           <span class="pp-collection-num" aria-hidden="true">{{ pad2(index + 1) }}</span>
 
           <span v-if="collection.coverImage" class="pp-collection-cover">
@@ -59,6 +61,14 @@ const collections = computed(() => props.model.collections)
         </RouterLink>
       </li>
     </ol>
+
+    <PaperPager
+      v-if="!model.loading"
+      :show-single-page="model.page <= model.totalPages"
+      :page="model.page"
+      :total-pages="model.totalPages"
+      :page-link="model.pageLink"
+    />
   </div>
 </template>
 

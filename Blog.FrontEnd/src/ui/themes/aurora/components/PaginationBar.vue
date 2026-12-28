@@ -1,14 +1,26 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { RouterLink } from 'vue-router'
 
 /**
  * Aurora 公开站分页条：页码序列 1 … 当前±2 … 末页。
  * 视觉是主题专属的胶囊方块（后台紧凑分页见 foundation `.pager`）。
+ *
+ * 导航由 `RouterLink` 完成（渲染真实 `<a href>`，便于抓取；URL 与 page 参数
+ * 由页面模型提供的 `pageLink` 生成，主题里不硬编码页面路径）。
+ * `change` 事件只用于页面级附加行为（例如首页翻页后滚动到列表），不负责跳转。
  */
 const props = defineProps<{
   page: number
   totalPages: number
   totalCount?: number
+  /**
+   * 只有一页时也渲染分页器（默认不渲染）。
+   * 专栏等数据量可能远小于每页条数的页面用它在单页时也保留可见的分页入口。
+   */
+  showSinglePage?: boolean
+  /** 第 N 页的规范链接（由页面模型生成，含 ?page=N） */
+  pageLink: (page: number) => string
 }>()
 
 const emit = defineEmits<{ (e: 'change', page: number): void }>()
@@ -42,23 +54,51 @@ const pages = computed<(number | '...')[]>(() => {
   return result
 })
 
-function go(p: number) {
+/** 点击链接时通知外层做附加行为；跳转本身由 RouterLink 处理 */
+function notify(p: number) {
   if (p >= 1 && p <= props.totalPages && p !== props.page) emit('change', p)
 }
 </script>
 
 <template>
-  <nav v-if="totalPages > 1" class="pagination" aria-label="分页">
-    <button class="page-btn" :disabled="page <= 1" @click="go(page - 1)">上一页</button>
+  <nav
+    v-if="totalPages > 1 || (showSinglePage && totalPages === 1)"
+    class="pagination"
+    aria-label="分页"
+  >
+    <RouterLink
+      v-if="page > 1"
+      :to="pageLink(page - 1)"
+      class="page-btn"
+      @click="notify(page - 1)"
+    >
+      上一页
+    </RouterLink>
+    <span v-else class="page-btn is-disabled" aria-disabled="true">上一页</span>
 
     <template v-for="(p, i) in pages" :key="i">
       <span v-if="p === '...'" class="page-ellipsis">…</span>
-      <button v-else class="page-btn page-num" :class="{ active: p === page }" @click="go(p)">
+      <RouterLink
+        v-else
+        :to="pageLink(p)"
+        class="page-btn page-num"
+        :class="{ active: p === page }"
+        :aria-current="p === page ? 'page' : undefined"
+        @click="notify(p)"
+      >
         {{ p }}
-      </button>
+      </RouterLink>
     </template>
 
-    <button class="page-btn" :disabled="page >= totalPages" @click="go(page + 1)">下一页</button>
+    <RouterLink
+      v-if="page < totalPages"
+      :to="pageLink(page + 1)"
+      class="page-btn"
+      @click="notify(page + 1)"
+    >
+      下一页
+    </RouterLink>
+    <span v-else class="page-btn is-disabled" aria-disabled="true">下一页</span>
   </nav>
 </template>
 
@@ -88,13 +128,14 @@ function go(p: number) {
   transition: all var(--transition-fast);
 }
 
-.page-btn:hover:not(:disabled):not(.active) {
+.page-btn:hover:not(:disabled):not(.is-disabled):not(.active) {
   color: var(--text-strong);
   border-color: var(--border-default);
   transform: translateY(-1px);
 }
 
-.page-btn:disabled {
+.page-btn:disabled,
+.page-btn.is-disabled {
   opacity: 0.4;
   cursor: not-allowed;
 }

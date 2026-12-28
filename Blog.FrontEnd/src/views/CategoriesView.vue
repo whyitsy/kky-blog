@@ -1,36 +1,20 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
-import { useRouter } from 'vue-router'
-import { getCategories } from '@/api/categories'
-import type { CategoryDto } from '@/types'
+import { computed } from 'vue'
+import { categoryPath } from '@/utils/seo'
+import { trackPageReady } from '@/utils/analytics'
 import { useThemePage, type TaxonomyPageModel } from '@/ui'
+import { usePageData } from '@/composables/useCurrentPageEntry'
+import { useClientReadyEffect } from '@/composables/useClientReadyEffect'
+import type { CategoriesRouteData } from '@/ssr/types'
 
 /**
- * 分类墙数据控制器：拉分类，归一化成 taxonomy 页面模型（kind='category'）。
- * 视觉由主题的 taxonomy 页面组件统一渲染（标签/分类共用同一个页面组件）。
+ * 分类墙数据控制器：数据由路由守卫预取（SSR 渲染前已就绪），
+ * 归一化成 taxonomy 页面模型（kind='category'）。
  */
-const router = useRouter()
 const page = useThemePage('taxonomy')
+const { entry, key, data, loading } = usePageData<CategoriesRouteData>()
 
-const categories = ref<CategoryDto[]>([])
-const loading = ref(true)
-
-onMounted(async () => {
-  try {
-    categories.value = await getCategories()
-  } catch (e) {
-    // 加载失败按「空列表」呈现 —— 理由与写法同 TagsView（那里有完整说明）：
-    // 只写 try/finally 会让 rejection 无人接收，冒出 Uncaught (in promise)。
-    categories.value = []
-    console.error('[categories] 加载分类列表失败：', e)
-  } finally {
-    loading.value = false
-  }
-})
-
-function goCategory(id: string) {
-  router.push({ path: '/posts', query: { categoryId: id } })
-}
+const categories = computed(() => data.value?.categories ?? [])
 
 const model = computed<TaxonomyPageModel>(() => ({
   kind: 'category',
@@ -41,10 +25,19 @@ const model = computed<TaxonomyPageModel>(() => ({
     id: category.id,
     name: category.name,
     count: category.postCount,
+    to: categoryPath(category.slug),
   })),
   loading: loading.value,
-  onSelect: goCategory,
 }))
+
+useClientReadyEffect(
+  () => {
+    if (entry.value?.status === 'ok') {
+      trackPageReady({ routeName: 'categories', targetType: 'category' })
+    }
+  },
+  () => [key.value, entry.value?.status],
+)
 </script>
 
 <template>

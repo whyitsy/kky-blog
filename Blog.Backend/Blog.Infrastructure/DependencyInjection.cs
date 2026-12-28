@@ -1,6 +1,9 @@
 using Blog.Application.Interfaces;
+using Blog.Application.Services.Analytics;
 using Blog.Application.Services.Auth;
+using Blog.Application.Services.Seo;
 using Blog.Domain.IRepository;
+using Blog.Infrastructure.Analytics;
 using Blog.Infrastructure.Caching;
 using Blog.Infrastructure.Diagnostics;
 using Blog.Infrastructure.Files;
@@ -11,9 +14,14 @@ using Blog.Infrastructure.Persistence.Repositories;
 using Blog.Infrastructure.RateLimiting;
 using Blog.Infrastructure.Security;
 using Blog.Infrastructure.Security.ExternalAuth;
+using Blog.Infrastructure.Seo;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace Blog.Infrastructure
 {
@@ -39,6 +47,7 @@ namespace Blog.Infrastructure
             services.AddScoped<IUserRepository, UserRepository>();
             services.AddScoped<IExternalLoginRepository, ExternalLoginRepository>();
             services.AddScoped<ICollectionRepository, CollectionRepository>();
+            services.AddScoped<IAnalyticsEventRepository, AnalyticsEventRepository>();
 
             // 读侧查询仓储
             services.AddScoped<IPostQueryRepository, PostQueryRepository>();
@@ -46,6 +55,36 @@ namespace Blog.Infrastructure
             services.AddScoped<ITagQueryRepository, TaxonomyQueryRepository>();
             services.AddScoped<ISiteQueryRepository, SiteQueryRepository>();
             services.AddScoped<ICollectionQueryRepository, CollectionQueryRepository>();
+            services.AddScoped<IAnalyticsQueryRepository, AnalyticsQueryRepository>();
+            services.AddScoped<IDashboardQueryRepository, DashboardQueryRepository>();
+
+            // ---------------------------------------------------------------- 匿名分析
+            // 时间抽象：保留清理与访客回退派生按站点时区计算自然日，测试可替换。
+            services.AddSingleton<TimeProvider>(TimeProvider.System);
+
+            // 配置对象单例；Normalize 在启动期校验时区；缺少 HMAC 密钥时生成进程级随机密钥并告警
+            // （不阻断博客启动；仅影响无 Cookie 回退 ID 在重启之间的一致性）。
+            services.AddSingleton(sp =>
+            {
+                var options = configuration.GetSection(AnalyticsOptions.SectionName).Get<AnalyticsOptions>()
+                              ?? new AnalyticsOptions();
+                options.Normalize();
+                if (Encoding.UTF8.GetByteCount(options.VisitorHashSecret) < 32)
+                {
+                    var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Analytics");
+                    logger.LogWarning(
+                        "Analytics:VisitorHashSecret 未配置或不足 32 字节，已生成本次进程使用的随机密钥；" +
+                        "无 Cookie 回退访客 ID 会在重启后变化。生产请设置环境变量 Analytics__VisitorHashSecret（.env: ANALYTICS_VISITOR_HASH_SECRET）。");
+                    options.VisitorHashSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32));
+                }
+                return options;
+            });
+            services.AddSingleton<VisitorIdGenerator>();
+            services.AddScoped<IClientInfo, ClientInfo>();
+            services.AddSingleton<IIpGeoLocator>(sp => CreateGeoLocator(sp, configuration));
+            services.AddHostedService<AnalyticsRetentionHostedService>();
+            services.AddScoped<PostViewCountMaterializer>();
+            services.AddHostedService<PostViewCountHostedService>();
 
             // 缓存：Cache:Enabled 总开关 + Cache:Provider 选择 Memory / Redis
             services.Configure<CacheOptions>(configuration.GetSection(CacheOptions.SectionName));
@@ -72,6 +111,9 @@ namespace Blog.Infrastructure
 
             // 令牌桶限流：Redis 分布式桶 + 内存降级桶（规则见 appsettings RateLimit 节）
             services.Configure<RateLimitOptions>(configuration.GetSection(RateLimitOptions.SectionName));
+            // SSR 内部只读调用令牌（B11）：只有令牌匹配的公开 GET/HEAD 才免除按 IP 限流。
+            // 生产由环境变量 Ssr__InternalToken（.env: SSR_INTERNAL_TOKEN）注入；未配置时不启用豁免。
+            services.Configure<SsrOptions>(configuration.GetSection(SsrOptions.SectionName));
             services.AddSingleton<RedisTokenBucketLimiter>();
             services.AddSingleton<InMemoryTokenBucketLimiter>();
 
@@ -108,11 +150,79 @@ namespace Blog.Infrastructure
             // 都要读一次账号，只为校验存在性 / IsActive / TokenVersion。
             // 缓存 5 分钟 + 写路径主动失效，见 ICurrentUserCache 的说明。
             services.AddScoped<ICurrentUserCache, CurrentUserCache>();
+
+            // ---------------------------------------------------------------- SEO
+            // 站点规范域名（Site:PublicBaseUrl）：不存数据库，生产由环境变量注入，
+            // 启动校验见 Program.cs（缺失/非法直接失败，禁止生成 localhost 链接）。
+            services.Configure<SiteOptions>(configuration.GetSection(SiteOptions.SectionName));
+
+            // DeepSeek slug 生成：未配置 Key 时走确定性 fallback，不发起任何网络请求。
+            services.Configure<DeepSeekOptions>(configuration.GetSection(DeepSeekOptions.SectionName));
+            services.AddHttpClient(DeepSeekSlugGenerator.HttpClientName);
+            services.AddScoped<ISlugGenerator, DeepSeekSlugGenerator>();
+
             // 多实例 + 无 Redis 属于危险配置：限流阈值会被放大到实例数倍。
             // 在启动期显式校验并直接失败，而不是运行期静默降级。
             DeploymentGuard.Validate(configuration);
 
             return services;
+        }
+
+        /// <summary>
+        /// 离线 IP 地理库：按「配置/环境变量路径 → 应用目录 → 内容根目录」寻找 xdb。
+        /// 找不到或加载失败时降级为空实现（不阻塞启动，地域字段为空），并给出启动日志提示。
+        /// </summary>
+        private static IIpGeoLocator CreateGeoLocator(IServiceProvider sp, IConfiguration configuration)
+        {
+            var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Analytics.Geo");
+            var options = sp.GetRequiredService<AnalyticsOptions>();
+            var envPath = Environment.GetEnvironmentVariable("IP2REGION_DB_PATH");
+            var configuredPath = !string.IsNullOrWhiteSpace(envPath) ? envPath : options.Geo?.XdbPath;
+
+            var baseDir = AppContext.BaseDirectory;
+            var contentRoot = sp.GetService<IHostEnvironment>()?.ContentRootPath ?? string.Empty;
+
+            var candidates = new List<string>();
+            void AddCandidate(string? path)
+            {
+                if (string.IsNullOrWhiteSpace(path)) return;
+                if (!candidates.Contains(path, StringComparer.Ordinal)) candidates.Add(path);
+            }
+
+            if (!string.IsNullOrWhiteSpace(configuredPath))
+            {
+                AddCandidate(configuredPath);
+                if (!Path.IsPathRooted(configuredPath))
+                {
+                    AddCandidate(Path.Combine(baseDir, configuredPath));
+                    if (contentRoot.Length > 0)
+                        AddCandidate(Path.Combine(contentRoot, configuredPath));
+                }
+            }
+
+            AddCandidate(Path.Combine(baseDir, "ip2region", "ip2region_v4.xdb"));
+            if (contentRoot.Length > 0)
+                AddCandidate(Path.Combine(contentRoot, "ip2region", "ip2region_v4.xdb"));
+
+            foreach (var candidate in candidates)
+            {
+                if (!File.Exists(candidate)) continue;
+                try
+                {
+                    var locator = new Ip2RegionGeoLocator(candidate);
+                    logger.LogInformation("离线 IP 地理库已加载：{Path}", candidate);
+                    return locator;
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "离线 IP 地理库加载失败：{Path}", candidate);
+                }
+            }
+
+            logger.LogWarning(
+                "未找到离线 IP 地理库 ip2region_v4.xdb，地域统计将为空；" +
+                "可通过环境变量 IP2REGION_DB_PATH 或配置 Analytics:Geo:XdbPath 指定文件。");
+            return NullIpGeoLocator.Instance;
         }
     }
 }

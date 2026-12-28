@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import type { CollectionListPageModel } from '@/ui/contracts/pages'
+import { collectionDetailPath } from '@/utils/seo'
 import TaxonomySkeleton from '@/ui/components/skeleton/TaxonomySkeleton.vue'
+import PaginationBar from '../components/PaginationBar.vue'
 
 /**
  * 专栏列表页：居中页头 + 封面/简介/篇数的卡片栅格。
@@ -13,7 +15,7 @@ defineProps<{ model: CollectionListPageModel }>()
 <template>
   <div class="collection-list-page">
     <header class="page-header">
-      <p class="eyebrow">COLLECTIONS · 共 {{ model.collections.length }} 个专栏</p>
+      <p class="eyebrow">COLLECTIONS · 共 {{ model.total }} 个专栏</p>
       <h1 class="page-title gradient-text">专栏</h1>
       <p class="page-sub">把多篇文章组织成一个系列，按顺序阅读。</p>
     </header>
@@ -28,7 +30,7 @@ defineProps<{ model: CollectionListPageModel }>()
         <RouterLink
           v-for="c in model.collections"
           :key="c.id"
-          :to="`/collections/${c.slug}`"
+          :to="collectionDetailPath(c.slug)"
           class="collection-card card"
         >
           <div class="cover">
@@ -42,6 +44,14 @@ defineProps<{ model: CollectionListPageModel }>()
           </div>
         </RouterLink>
       </div>
+
+      <PaginationBar
+        v-if="!model.loading"
+        :show-single-page="model.page <= model.totalPages"
+        :page="model.page"
+        :total-pages="model.totalPages"
+        :page-link="model.pageLink"
+      />
     </div>
   </div>
 </template>

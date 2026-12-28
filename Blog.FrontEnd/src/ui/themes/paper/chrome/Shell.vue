@@ -10,6 +10,8 @@ import {
 } from '@/ui/contracts/nav'
 import { useSearchStore } from '@/stores/app'
 import { useSiteStore } from '@/stores/site'
+import { useRuntimeStore } from '@/stores/runtime'
+import { siteYearOf } from '@/utils/date'
 import { pad2 } from '../format'
 
 /**
@@ -23,8 +25,9 @@ import { pad2 } from '../format'
 const route = useRoute()
 const site = useSiteStore()
 const search = useSearchStore()
+const runtime = useRuntimeStore()
 
-const year = new Date().getFullYear()
+const year = siteYearOf(runtime.nowIso) ?? new Date().getFullYear()
 // 与 aurora 一致：「管理」入口对所有访客展示，登录状态由路由守卫处理
 const navItems = PUBLIC_NAV_ITEMS
 
@@ -132,6 +135,7 @@ function kicker(key: string): string {
           </dl>
 
           <p class="pp-copyright">© {{ year }} {{ siteName }}</p>
+          <RouterLink to="/privacy" class="pp-privacy">隐私与统计</RouterLink>
           <p class="pp-colophon">墨纸 · Paper Edition</p>
           <SiteFiling class="pp-filing" />
         </div>
@@ -145,6 +149,7 @@ function kicker(key: string): string {
       <!-- 窄屏侧栏页脚会隐藏，备案信息单独放在内容区底部 -->
       <div class="pp-filing-mobile">
         <SiteFiling />
+        <RouterLink to="/privacy" class="pp-privacy">隐私与统计</RouterLink>
       </div>
     </div>
   </div>
@@ -370,6 +375,18 @@ function kicker(key: string): string {
   color: var(--text-subtle);
 }
 
+.pp-privacy {
+  align-self: flex-start;
+  font: var(--text-caption);
+  letter-spacing: 0.12em;
+  color: var(--text-subtle);
+  transition: color var(--transition-fast);
+}
+
+.pp-privacy:hover {
+  color: var(--brand-500);
+}
+
 .pp-colophon {
   font: 500 9px / 1.4 var(--font-sans);
   letter-spacing: 0.24em;
@@ -507,8 +524,15 @@ function kicker(key: string): string {
   /* 侧栏页脚已隐藏，备案信息改在内容区底部展示 */
   .pp-filing-mobile {
     display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--space-2);
     justify-content: center;
     padding: 0 var(--space-4) var(--space-10);
+  }
+
+  .pp-filing-mobile .pp-privacy {
+    align-self: center;
   }
 }
 

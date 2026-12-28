@@ -1,9 +1,14 @@
-import { createRouter, createWebHistory } from 'vue-router'
+import type { Pinia } from 'pinia'
+import {
+  createRouter,
+  type RouteRecordRaw,
+  type Router,
+  type RouterHistory,
+} from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { useSiteStore } from '@/stores/site'
-import { formatDocumentTitle } from '@/utils/documentTitle'
 import { progressDone, progressFail, progressStart } from '@/utils/progress'
-import { DEFAULT_SITE_NAME } from '@/utils/site'
+import { ensureRouteData } from '@/ssr/routeData'
+import { isLegacyFilterQuery } from '@/ssr/routeKeys'
 import type { UserRole } from '@/types'
 
 declare module 'vue-router' {
@@ -14,22 +19,42 @@ declare module 'vue-router' {
     roles?: UserRole[]
     /** 仅未登录可访问（登录/注册页），已登录会被送回首页 */
     guestOnly?: boolean
-    /** 浏览器标签页标题的页面部分；不填则只显示站点名 */
+    /** 浏览器标签页标题的页面部分；不填则只显示站点名（head 管理器读取） */
     title?: string
+    /** 公开页（由 SSR 渲染并加载公开数据）；后台/登录/作者区不标记 */
+    public?: boolean
   }
 }
 
-const router = createRouter({
-  history: createWebHistory(),
-  routes: [
+/**
+ * 路由工厂：每个请求（SSR）/每次应用启动（浏览器）都创建一个新 router。
+ *
+ * 旧实现是模块级单例：顶层 `createWebHistory()`、`useAuthStore()`、进度条、
+ * `document.title` 都在导入时/守卫里直接依赖浏览器环境。现在：
+ *   · 路由表保持同一份；
+ *   · history 由入口注入（服务端 memory history，浏览器 web history）；
+ *   · 进度条、登录态守卫、root 守卫只在浏览器执行；
+ *   · 公开页数据预取在两个环境都执行（服务端用于 SSR，浏览器用于站内跳转）；
+ *   · 标题/meta/canonical/JSON-LD 统一交给 App.vue 的 head 管理器，这里不再写 document.title。
+ */
+export interface CreateAppRouterOptions {
+  history: RouterHistory
+  pinia: Pinia
+  isServer: boolean
+}
+
+export function createRoutes(): RouteRecordRaw[] {
+  return [
     // 公开站点：统一使用 DefaultLayout（NavBar + Footer + 搜索弹窗）
     {
       path: '/',
       component: () => import('@/layouts/DefaultLayout.vue'),
+      meta: { public: true },
       children: [
         { path: '', name: 'home', component: () => import('@/views/HomeView.vue') },
         {
-          path: 'post/:id',
+          // 公开文章统一使用规范 slug 地址；旧 /post/{guid} 不再作为公开页面（不做 301）
+          path: 'post/:slug',
           name: 'post-detail',
           component: () => import('@/views/PostDetailView.vue'),
           meta: { title: '文章' },
@@ -41,9 +66,21 @@ const router = createRouter({
           meta: { title: '标签' },
         },
         {
+          path: 'tags/:slug',
+          name: 'tag-detail',
+          component: () => import('@/views/TaxonomyDetailView.vue'),
+          meta: { title: '标签' },
+        },
+        {
           path: 'categories',
           name: 'categories',
           component: () => import('@/views/CategoriesView.vue'),
+          meta: { title: '分类' },
+        },
+        {
+          path: 'categories/:slug',
+          name: 'category-detail',
+          component: () => import('@/views/TaxonomyDetailView.vue'),
           meta: { title: '分类' },
         },
         {
@@ -69,6 +106,12 @@ const router = createRouter({
           name: 'collection-detail',
           component: () => import('@/views/CollectionDetailView.vue'),
           meta: { title: '专栏' },
+        },
+        {
+          path: 'privacy',
+          name: 'privacy',
+          component: () => import('@/views/PrivacyView.vue'),
+          meta: { title: '隐私与统计' },
         },
         // 404 放在公开站布局内：主题化后的 404 也能带导航/页脚（主题的 not-found 页面）
         {
@@ -197,105 +240,170 @@ const router = createRouter({
           component: () => import('@/views/AdminSecurityView.vue'),
           meta: { title: '账号安全' },
         },
+        // 数据看板：7 个页签用子路由（可收藏、可后退）；每个页签懒加载，
+        // ECharts 只由页签内的图表组件动态 import，不进公开站主包。
+        // `/admin` 默认页仍是文章管理（上面 path:'' 未改动）。
+        {
+          path: 'analytics',
+          component: () => import('@/views/admin/analytics/AdminAnalyticsView.vue'),
+          meta: { title: '数据看板' },
+          redirect: { name: 'admin-analytics-overview' },
+          children: [
+            {
+              path: '',
+              redirect: { name: 'admin-analytics-overview' },
+            },
+            {
+              path: 'overview',
+              name: 'admin-analytics-overview',
+              component: () => import('@/views/admin/analytics/OverviewTab.vue'),
+              meta: { title: '数据看板 · 总览' },
+            },
+            {
+              path: 'content',
+              name: 'admin-analytics-content',
+              component: () => import('@/views/admin/analytics/ContentTab.vue'),
+              meta: { title: '数据看板 · 内容' },
+            },
+            {
+              path: 'traffic',
+              name: 'admin-analytics-traffic',
+              component: () => import('@/views/admin/analytics/TrafficTab.vue'),
+              meta: { title: '数据看板 · 流量' },
+            },
+            {
+              path: 'audience',
+              name: 'admin-analytics-audience',
+              component: () => import('@/views/admin/analytics/AudienceTab.vue'),
+              meta: { title: '数据看板 · 读者' },
+            },
+            {
+              path: 'search',
+              name: 'admin-analytics-search',
+              component: () => import('@/views/admin/analytics/SearchTab.vue'),
+              meta: { title: '数据看板 · 搜索' },
+            },
+            {
+              path: 'seo',
+              name: 'admin-analytics-seo',
+              component: () => import('@/views/admin/analytics/SeoTab.vue'),
+              meta: { title: '数据看板 · SEO' },
+            },
+            {
+              path: 'ops',
+              name: 'admin-analytics-ops',
+              component: () => import('@/views/admin/analytics/OpsTab.vue'),
+              meta: { title: '数据看板 · 运维与安全' },
+            },
+          ],
+        },
       ],
     },
+  ]
+}
 
-  ],
-  scrollBehavior(to, from, savedPosition) {
-    // 浏览器前进/后退：回到离开时的位置
-    if (savedPosition) return savedPosition
-    // 带锚点的深链（例如从别处跳到 /#post-list）：滚到目标区块，
-    // 顶部留出固定导航的高度，并给页面切换动画一点落定时间。
-    if (to.hash) {
-      return { el: to.hash, top: 80, behavior: 'smooth' }
+export function createAppRouter(options: CreateAppRouterOptions): Router {
+  const { history, pinia, isServer } = options
+
+  const router = createRouter({
+    history,
+    routes: createRoutes(),
+    scrollBehavior(to, from, savedPosition) {
+      // 浏览器前进/后退：回到离开时的位置
+      if (savedPosition) return savedPosition
+      // 带锚点的深链（例如从别处跳到 /#post-list）：滚到目标区块，
+      // 顶部留出固定导航的高度，并给页面切换动画一点落定时间。
+      if (to.hash) {
+        return { el: to.hash, top: 80, behavior: 'smooth' }
+      }
+      // 首页翻页只改 query（路由组件会被复用，不会触发页面切换）：
+      // 保留当前位置，由 HomePage 自己平滑滚回「最新文章」，否则会被这里的
+      // `{ top: 0 }` 抢回去、直接跳回首屏 Hero。其它页面翻页/筛选仍回到顶部。
+      if (to.name === 'home' && from.name === 'home') return false
+      return { top: 0 }
+    },
+  })
+
+  // 顶部加载进度只在浏览器跑（SSR 阶段没有 DOM/计时器）
+  if (!isServer) {
+    router.beforeEach(() => {
+      progressStart()
+    })
+  }
+
+  /**
+   * 旧筛选 query 处理 + 浏览器登录态守卫。
+   *
+   * 旧 `/posts?categoryId=...` / `?tagId=...` 等筛选 URL 按裁定不再维护、不做 301，
+   * 统一按 404 呈现：改写为同 URL 的 catch-all 路由（path/query 不变），
+   * SSR 返回 404 状态页，客户端导航也渲染同一个 404 视图。
+   */
+  router.beforeEach((to) => {
+    if (isLegacyFilterQuery(to)) {
+      return {
+        name: 'not-found',
+        params: { pathMatch: to.path === '/' ? [] : to.path.slice(1).split('/') },
+        query: to.query,
+        hash: to.hash,
+        replace: true,
+      }
     }
-    // 首页翻页只改 query（路由组件会被复用，不会触发页面切换）：
-    // 保留当前位置，由 HomePage 自己平滑滚回「最新文章」，否则会被这里的
-    // `{ top: 0 }` 抢回去、直接跳回首屏 Hero。其它页面翻页/筛选仍回到顶部。
-    if (to.name === 'home' && from.name === 'home') return false
-    return { top: 0 }
-  },
-})
 
-/**
- * 顶部加载进度：接入路由生命周期。
- *
- * 必须**第一个**注册 beforeEach —— 后面的守卫可能 redirect，先起条才不会漏掉
- * 「/admin → /login」这种被重定向的切换。afterEach 在最终导航落定后收尾；
- * 懒加载 chunk 失败等错误由 onError 收尾为警示色。
- */
-router.beforeEach(() => {
-  progressStart()
-})
+    if (isServer) return true
 
-router.afterEach((to) => {
-  progressDone()
+    const auth = useAuthStore(pinia)
 
-  // 每次导航都重设标题：文章详情会在加载完成后覆盖成文章标题，
-  // 但离开详情页时必须有别的页面把它改回来，否则 tab 会一直停在上一篇文章上。
-  // 站点名优先用后台配置，配置还没加载完时退回构建期默认值。
-  const site = useSiteStore()
-  document.title = formatDocumentTitle(
-    to.meta.title,
-    site.config?.siteName || DEFAULT_SITE_NAME,
-  )
-})
-
-router.onError(() => {
-  progressFail()
-})
-
-/**
- * 路由守卫。
- *
- * 重要：这只是**前端体验**控制，可被绕过（改 JS 即可）。
- * 真正的安全边界在后端 —— 所有受保护操作后端都会再校验一次角色与资源归属。
- *
- * 关于 `to.meta`：Vue Router 会把**匹配链上所有记录的 meta 合并**到 `to.meta`
- * （父路由的 `requiresAuth` 对子路由同样有效），因此这里不需要自己遍历 `to.matched`。
- * 实测：`/admin/posts/abc/edit` 解析出的 `meta.requiresAuth === true`。
- */
-router.beforeEach((to) => {
-  const auth = useAuthStore()
-
-  // 本地已知过期：先记下「这次是因为过期」，再清干净。
-  //
-  // 顺序很重要：`clear()` 会把 expiresAt 抹掉，之后再问「是不是过期了」永远是 false。
-  // 必须先取快照。
-  //
-  // 为什么要在这里清：`isAuthenticated` 已叠加 `!isExpired`（守卫不会再放行），
-  // 这里顺手把 localStorage 里的残留 token 也抹掉，避免每次导航重复判断。
-  const wasExpired = auth.isExpired
-  if (wasExpired) {
-    auth.clear()
-  }
-
-  // 仅未登录可访问（登录页）：已登录则送回各自首页
-  if (to.meta.guestOnly && auth.isAuthenticated) {
-    return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
-  }
-
-  if (!to.meta.requiresAuth) return true
-
-  if (!auth.isAuthenticated) {
-    // 只有一个登录页：无论是 /admin 还是 /me 都回到它，登录后按角色落地
-    return {
-      name: 'login',
-      query: {
-        returnUrl: to.fullPath,
-        // 过期与「从未登录」给不同提示
-        ...(wasExpired ? { reason: 'expired' } : {}),
-      },
+    // 本地已知过期：先记下「这次是因为过期」，再清干净。
+    const wasExpired = auth.isExpired()
+    if (wasExpired) {
+      auth.clear()
     }
+
+    // 仅未登录可访问（登录页）：已登录则送回各自首页
+    if (to.meta.guestOnly && auth.isAuthenticated()) {
+      return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
+    }
+
+    if (!to.meta.requiresAuth) return true
+
+    if (!auth.isAuthenticated()) {
+      // 只有一个登录页：无论是 /admin 还是 /me 都回到它，登录后按角色落地
+      return {
+        name: 'login',
+        query: {
+          returnUrl: to.fullPath,
+          // 过期与「从未登录」给不同提示
+          ...(wasExpired ? { reason: 'expired' } : {}),
+        },
+      }
+    }
+
+    const allowed = to.meta.roles
+    if (allowed && auth.role && !allowed.includes(auth.role)) {
+      // 已登录但角色不足：回到自己的地盘，而不是报错页
+      return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
+    }
+
+    return true
+  })
+
+  if (!isServer) {
+    router.afterEach(() => {
+      progressDone()
+    })
+    router.onError(() => {
+      progressFail()
+    })
   }
 
-  const allowed = to.meta.roles
-  if (allowed && auth.role && !allowed.includes(auth.role)) {
-    // 已登录但角色不足：回到自己的地盘，而不是报错页
-    return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
-  }
+  /**
+   * 公开页数据预取：SSR 与浏览器都在路由提交前等待（服务端用 memory history 的
+   * 初始导航触发同一段代码）。只对 meta.public 的路由执行；后台/登录不加载公开数据。
+   */
+  router.beforeResolve(async (to) => {
+    await ensureRouteData(pinia, to, { isServer })
+    return true
+  })
 
-  return true
-})
-
-export default router
+  return router
+}

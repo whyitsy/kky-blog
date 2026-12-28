@@ -1,9 +1,12 @@
+using Blog.Application.Interfaces;
 using Blog.Infrastructure.Persistence;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Npgsql;
 
@@ -12,7 +15,8 @@ namespace Blog.Tests.Infrastructure;
 /// <summary>
 /// 集成测试用的应用工厂。
 ///
-/// 与生产/开发配置的差别只有一处：**把连接串指向独立的测试库**。
+/// 与生产/开发配置的差别有两处：**把连接串指向独立的测试库**，以及把离线 IP 地理库
+/// 替换为固定映射的假实现（避免集成测试依赖真实 xdb；真实库由 Ip2RegionGeoLocatorTests 覆盖）。
 /// 其余全部走真实实现（真实 PostgreSQL、真实中间件管道、真实认证授权），
 /// 这样测出来的才是有意义的语义——尤其是 [Authorize] 这类只能在完整管道里体现的行为。
 ///
@@ -65,6 +69,10 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
                 // 限流本身另有专门验证（见 docs 中的 curl 记录）。
                 ["RateLimit:Enabled"] = "false",
 
+                // ViewCount 物化任务默认开启；集成测试手动调用 materializer 验证，避免后台任务
+                // 与用例并发修改 Posts.ViewCount / AnalyticsEvents.ViewCountApplied。
+                ["Analytics:ViewCountMaterializerEnabled"] = "false",
+
                 // ⚠️ 缓存必须与开发环境**隔离**，否则会出现极难排查的跨运行污染。
                 //
                 // 为什么必须隔离：测试库每次运行都是新建的 GUID 库（干净），
@@ -79,7 +87,20 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
                 // 用随机 db index 隔离：Redis 默认支持 16 个库，测试只碰自己那一个，
                 // 既不读开发环境的 key，也不会把开发环境的帖子列表缓存冲掉。
                 ["Cache:RedisConnection"] = BuildIsolatedRedisConnection(),
+
+                // 测试绝不调用真实 DeepSeek API：默认清空 Key，新内容走确定性 fallback。
+                // 需要验证「自动生成」或「回填」的用例用 WithWebHostBuilder 注入 fake HTTP handler，
+                // 并在那里显式提供测试 Key（见 Integration/SeoBackfillTests.cs）。
+                ["DeepSeek:ApiKey"] = "",
             });
+        });
+
+        // 离线地理库在集成测试中用固定的假实现，避免依赖真实 xdb 文件；
+        // 断言地域入库/聚合时使用 FakeIpGeoLocator 内的固定映射。
+        builder.ConfigureTestServices(services =>
+        {
+            services.RemoveAll<IIpGeoLocator>();
+            services.AddSingleton<IIpGeoLocator>(new FakeIpGeoLocator());
         });
     }
 
@@ -204,8 +225,9 @@ public sealed class BlogApiFactory : WebApplicationFactory<Program>
     ///   ② 回退到 Blog.WebApi/appsettings.Development.json 的连接串（开发机默认值，检出即有）。
     ///
     /// 两者都只提供「主机 / 端口 / 用户名 / 密码」，**库名**由本类换成随机测试库（见构造函数）。
+    /// 迁移补测类也复用本方法（public 而非 private 仅为此）。
     /// </summary>
-    private static string ResolveConnectionString()
+    public static string ResolveConnectionString()
     {
         var fromEnvironment = Environment.GetEnvironmentVariable(ConnectionStringEnvVar);
         if (!string.IsNullOrWhiteSpace(fromEnvironment))

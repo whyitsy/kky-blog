@@ -3,6 +3,8 @@ using Blog.Application.Interfaces;
 using Blog.Infrastructure.RateLimiting;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 
 namespace Blog.WebApi.Middleware
@@ -28,8 +30,10 @@ namespace Blog.WebApi.Middleware
         public async Task InvokeAsync(
             HttpContext context,
             IOptions<RateLimitOptions> options,
+            IOptions<SsrOptions> ssrOptions,
             RedisTokenBucketLimiter redisLimiter,
-            InMemoryTokenBucketLimiter memoryLimiter)
+            InMemoryTokenBucketLimiter memoryLimiter,
+            IClientInfo clientInfo)
         {
             var config = options.Value;
             if (!config.Enabled || !context.Request.Path.StartsWithSegments("/api"))
@@ -38,14 +42,23 @@ namespace Blog.WebApi.Middleware
                 return;
             }
 
-            var rule = MatchRule(context.Request, config.Rules);
+            // SSR 内部只读调用：与读者共用按 IP 桶会被误伤（SSR 预取 → 429 → 整站 5xx）。
+            // 只有公开 GET/HEAD + 令牌匹配才豁免；POST/后台/认证接口仍正常限流。
+            if (IsTrustedSsrReadRequest(context.Request, ssrOptions.Value.InternalToken))
+            {
+                await _next(context);
+                return;
+            }
+
+            var rule = MatchRule(context.Request.Path, context.Request.Method, config.Rules);
             if (rule is null)
             {
                 await _next(context);
                 return;
             }
 
-            var bucketKey = BuildBucketKey(context.Request, rule);
+            // 与匿名采集共用同一份可信 IP 解析（只采信可信代理转发的 X-Forwarded-For）
+            var bucketKey = BuildBucketKey(context.Request, rule, clientInfo.IpAddress);
 
             RateLimitResult result;
             try
@@ -67,8 +80,8 @@ namespace Blog.WebApi.Middleware
 
             if (!result.Allowed)
             {
-                _logger.LogWarning("限流触发 规则={Rule} Key={Key} Path={Path}",
-                    rule.Name, bucketKey, context.Request.Path);
+                // 不在日志里输出 bucketKey（其中含客户端 IP）；只留规则名与路径
+                _logger.LogWarning("限流触发 规则={Rule} Path={Path}", rule.Name, context.Request.Path);
 
                 context.Response.StatusCode = StatusCodes.Status429TooManyRequests;
                 context.Response.Headers.RetryAfter = Math.Max(1, (int)Math.Ceiling(result.RetryAfterSeconds)).ToString();
@@ -82,16 +95,45 @@ namespace Blog.WebApi.Middleware
             await _next(context);
         }
 
-        private static RateLimitRule? MatchRule(HttpRequest request, List<RateLimitRule> rules)
+        /// <summary>
+        /// 是否为可免除限流的 SSR 内部只读请求（B11）。
+        /// 条件：已配置非空令牌 + 方法为 GET/HEAD + 请求头 <c>X-SSR-Internal-Token</c> 单值且
+        /// 与配置等长、常量时间相等 + 路径不属于 /api/admin、/api/auth
+        /// （令牌即使泄露，也不能绕过后台/认证读取的限流）。非 /api 路径本就不受限流影响。
+        /// </summary>
+        internal static bool IsTrustedSsrReadRequest(HttpRequest request, string? configuredToken)
+        {
+            if (string.IsNullOrWhiteSpace(configuredToken)) return false;
+            if (!HttpMethods.IsGet(request.Method) && !HttpMethods.IsHead(request.Method)) return false;
+
+            if (request.Path.StartsWithSegments("/api/admin", StringComparison.OrdinalIgnoreCase)
+                || request.Path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase))
+                return false;
+
+            if (!request.Headers.TryGetValue(SsrOptions.InternalTokenHeaderName, out var values)
+                || values.Count != 1)
+                return false;
+
+            var provided = values.ToString();
+            if (provided.Length == 0) return false;
+
+            // 常量时间比较：令牌长度不同也直接返回 false（不泄露差异位置）。
+            var expected = Encoding.UTF8.GetBytes(configuredToken.Trim());
+            var actual = Encoding.UTF8.GetBytes(provided.Trim());
+            return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
+        }
+
+        /// <summary>按配置顺序匹配第一条规则（命中即停，因此专用规则必须排在通用规则之前）。</summary>
+        internal static RateLimitRule? MatchRule(PathString path, string method, List<RateLimitRule> rules)
         {
             foreach (var rule in rules)
             {
                 if (!string.IsNullOrEmpty(rule.PathPrefix) &&
-                    !request.Path.StartsWithSegments(rule.PathPrefix, StringComparison.OrdinalIgnoreCase))
+                    !path.StartsWithSegments(rule.PathPrefix, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 if (!string.IsNullOrEmpty(rule.Method) &&
-                    !request.Method.Equals(rule.Method, StringComparison.OrdinalIgnoreCase))
+                    !method.Equals(rule.Method, StringComparison.OrdinalIgnoreCase))
                     continue;
 
                 return rule;
@@ -99,25 +141,15 @@ namespace Blog.WebApi.Middleware
             return null;
         }
 
-        private static string BuildBucketKey(HttpRequest request, RateLimitRule rule)
+        private static string BuildBucketKey(HttpRequest request, RateLimitRule rule, string? clientIp)
         {
             var identity = rule.Granularity.ToLowerInvariant() switch
             {
                 "global" => "global",
                 "endpoint" => $"{request.Method}:{request.Path.Value}",
-                _ => GetClientIp(request) // 默认 Ip 粒度
+                _ => clientIp ?? "unknown", // 默认 Ip 粒度
             };
             return $"blog:ratelimit:{rule.Name}:{identity}";
-        }
-
-        private static string GetClientIp(HttpRequest request)
-        {
-            // 反向代理场景优先取 X-Forwarded-For 首个 IP
-            var forwarded = request.Headers["X-Forwarded-For"].FirstOrDefault();
-            if (!string.IsNullOrWhiteSpace(forwarded))
-                return forwarded.Split(',')[0].Trim();
-
-            return request.HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown";
         }
     }
 }

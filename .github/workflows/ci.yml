@@ -117,6 +117,14 @@ jobs:
       - name: 构建
         run: npx vite build
 
+      # SSR 服务端入口与 Node 服务冒烟：mock 只读公开 API，验证首页/文章/搜索 noindex/404/
+      # 旧 GUID 不 200/主题 Cookie SSR/规范化 301/上游失败 502，以及 SSR 不调用计数与埋点接口。
+      - name: 构建 SSR 服务端
+        run: npm run build:server
+
+      - name: SSR 冒烟测试
+        run: npm run test:ssr
+
   # ══════════════════════════════════════════════════════════════════════
   # 作业三：后端（编译 + 全部后端测试）
   # ══════════════════════════════════════════════════════════════════════
@@ -572,7 +580,7 @@ jobs:
             BUILD_TIME=${{ steps.version.outputs.built_at }}
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
-          # scope 要分开：两个镜像共用一份 gha 缓存会互相冲掉
+          # scope 要分开：多个镜像共用一份 gha 缓存会互相冲掉
           cache-from: type=gha,scope=webapi
           cache-to: type=gha,mode=max,scope=webapi
 
@@ -587,7 +595,7 @@ jobs:
           tags: |
             # 裸 sha：服务器上就是拿 `:<sha>` 去 pull 的。
             # 与 webapi 完全同一套规则（裸 sha，不是 type=sha 的 sha- 前缀形式）——
-            # 两个镜像的 tag 必须一致，否则 deploy.sh update 一次要拉两个，
+            # 三个镜像（webapi / nginx / ssr）的 tag 必须一致，否则 deploy.sh update 一次要拉三个，
             # 其中一个形式不对就整个失败（线上实测踩过）
             type=raw,value=${{ github.sha }}
             type=raw,value=${{ steps.version.outputs.version }}
@@ -607,6 +615,36 @@ jobs:
           cache-from: type=gha,scope=nginx
           cache-to: type=gha,mode=max,scope=nginx
 
+      # SSR 服务镜像：与 webapi/nginx 同一套 tag 规则（裸 sha + 版本号 + 仅 tag 发布移动 latest）
+      - name: 生成 ssr 镜像 tag
+        id: meta-ssr
+        uses: docker/metadata-action@v6
+        with:
+          images: ghcr.io/${{ github.repository }}-ssr
+          flavor: latest=auto
+          tags: |
+            type=raw,value=${{ github.sha }}
+            type=raw,value=${{ steps.version.outputs.version }}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+          labels: |
+            org.opencontainers.image.title=blog-ssr
+            org.opencontainers.image.version=${{ steps.version.outputs.version }}
+
+      - name: 构建并推送 ssr
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: deploy/ssr.Dockerfile
+          push: true
+          build-args: |
+            VERSION=${{ steps.version.outputs.version }}
+            GIT_SHA=${{ github.sha }}
+            BUILD_TIME=${{ steps.version.outputs.built_at }}
+          tags: ${{ steps.meta-ssr.outputs.tags }}
+          labels: ${{ steps.meta-ssr.outputs.labels }}
+          cache-from: type=gha,scope=ssr
+          cache-to: type=gha,mode=max,scope=ssr
+
       - name: 把镜像地址写进作业摘要
         run: |
           {
@@ -620,6 +658,7 @@ jobs:
             echo '|---|---|---|'
             echo "| webapi | \`ghcr.io/${{ github.repository }}-webapi:${{ github.sha }}\` | \`:${{ steps.version.outputs.version }}\` |"
             echo "| nginx  | \`ghcr.io/${{ github.repository }}-nginx:${{ github.sha }}\` | \`:${{ steps.version.outputs.version }}\` |"
+            echo "| ssr    | \`ghcr.io/${{ github.repository }}-ssr:${{ github.sha }}\` | \`:${{ steps.version.outputs.version }}\` |"
             echo
             if [[ '${{ startsWith(github.ref, 'refs/tags/v') }}' == 'true' ]]; then
               echo '> 🏷️ 这是一次**版本发布**：`:latest` 已指向本版本。'
@@ -686,7 +725,7 @@ jobs:
       # 需要仓库里的文件：下一步要把 compose 与部署脚本同步到服务器
       - uses: actions/checkout@v7
 
-      # ⚠️ GHCR 里只有 webapi / nginx 两个镜像，compose 文件与 deploy.sh 都不在里面。
+      # ⚠️ GHCR 里只有 webapi / nginx / ssr 三个镜像，compose 文件与 deploy.sh 都不在里面。
       #    以前它们靠人 scp，于是"改了脚本但服务器那份没换"是一种**不报错**的故障
       #    （镜像换了、行为没换）。改成每次部署前同步一次 —— 部署用的永远是这次提交里的那份。
       #
@@ -738,3 +777,18 @@ jobs:
           echo "::error::部署后 60 秒内 $SITE_URL/api/version 仍未报出 $short —— 不要当成部署成功"
           echo "::error::排查顺序：curl $SITE_URL/health → 服务器上 bash tools/deploy/deploy.sh status"
           exit 1
+
+      # SSR 健康/公网首页验证：版本号对了但 SSR 挂了（502）也算部署失败。
+      # 只认真实 SSR HTML：HTTP 200 + 有 title + 有 canonical；不把空壳/错误页当成功。
+      - name: 校验公网公开首页由 SSR 正常返回
+        env:
+          SITE_URL: ${{ vars.SITE_URL || 'https://www.kkynet.site' }}
+        run: |
+          code="$(curl -sS -o /tmp/ssr-home.html -w '%{http_code}' --max-time 20 "$SITE_URL/" || true)"
+          if [ "$code" != "200" ]; then
+            echo "::error::公网首页返回 $code（期望 200；SSR 可能未就绪或返回 5xx）"
+            exit 1
+          fi
+          grep -q '<title' /tmp/ssr-home.html || { echo "::error::首页 HTML 缺少 <title>（疑似 200 空壳）"; exit 1; }
+          grep -q 'rel="canonical"' /tmp/ssr-home.html || { echo "::error::首页 HTML 缺少 canonical（疑似未走 SSR）"; exit 1; }
+          echo "OK：公网首页 SSR 200 且包含 title/canonical"
