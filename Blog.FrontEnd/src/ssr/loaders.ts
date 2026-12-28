@@ -9,10 +9,10 @@
  *   · error：网络异常、超时、5xx、429 等上游失败 —— SSR 会转换成 5xx（不伪造空壳 200）。
  */
 import type { RouteLocationNormalized } from 'vue-router'
-import { getPostBySlug, getPosts, getArchives, searchPosts } from '@/api/posts'
+import { getPostBySlug, getPosts, getArchivesPaged, searchPosts } from '@/api/posts'
 import { getCategories, getCategoryBySlug } from '@/api/categories'
 import { getTags, getTagBySlug } from '@/api/tags'
-import { getCollections, getCollectionBySlug } from '@/api/collections'
+import { getCollectionsPaged, getCollectionPaged } from '@/api/collections'
 import { isNotFoundError } from '@/api/http'
 import type {
   ArchiveRouteData,
@@ -29,6 +29,10 @@ import type {
 import { isLegacyFilterQuery, normalizeKeywordQuery, normalizePageQuery } from './routeKeys.ts'
 
 const PAGE_SIZE = 12
+/** 归档一页 = 6 个月份组（首屏只加载第一页，其余由客户端视口懒加载） */
+const ARCHIVE_PAGE_SIZE = 6
+/** 首页侧栏精选专栏数 */
+const HOME_COLLECTIONS_SIZE = 3
 
 function errorEntry(error: unknown, label: string): RouteDataEntry {
   console.error(`[ssr-data] 加载${label}失败：`, error instanceof Error ? error.message : error)
@@ -43,16 +47,17 @@ export async function loadRouteData(route: RouteLocationNormalized): Promise<Rou
     case 'home': {
       const page = normalizePageQuery(route.query.page)
       try {
-        const [result, tags, collections] = await Promise.all([
+        const [result, tags, collectionsPaged] = await Promise.all([
           getPosts({ page, pageSize: PAGE_SIZE }),
           // 侧栏是增强内容：失败时降级为空列表，不拖垮主内容；主列表失败则整页 5xx
           getTags().catch(() => []),
-          getCollections().catch(() => []),
+          // 侧栏只取前 3 个已发布专栏（排序由分页接口保证），不再拉全量
+          getCollectionsPaged({ page: 1, pageSize: HOME_COLLECTIONS_SIZE }).catch(() => null),
         ])
         const data: HomeRouteData = {
           result,
           tags: [...tags].sort((a, b) => b.postCount - a.postCount).slice(0, 10),
-          collections: [...collections].sort((a, b) => a.sortOrder - b.sortOrder).slice(0, 3),
+          collections: collectionsPaged?.items.slice(0, HOME_COLLECTIONS_SIZE) ?? [],
         }
         return { status: 'ok', data }
       } catch (error) {
@@ -132,8 +137,16 @@ export async function loadRouteData(route: RouteLocationNormalized): Promise<Rou
 
     case 'archive': {
       try {
-        const groups = await getArchives()
-        const data: ArchiveRouteData = { groups }
+        // SSR/首屏只请求第一页月份组，后续页由客户端在归档页视口懒加载
+        const archive = await getArchivesPaged({ page: 1, pageSize: ARCHIVE_PAGE_SIZE })
+        const data: ArchiveRouteData = {
+          groups: archive.groups,
+          totalPosts: archive.totalPosts,
+          totalGroups: archive.totalGroups,
+          page: archive.page,
+          pageSize: archive.pageSize,
+          hasMore: archive.hasMore,
+        }
         return { status: 'ok', data }
       } catch (error) {
         return errorEntry(error, '归档')
@@ -141,9 +154,10 @@ export async function loadRouteData(route: RouteLocationNormalized): Promise<Rou
     }
 
     case 'collections': {
+      const page = normalizePageQuery(route.query.page)
       try {
-        const collections = await getCollections()
-        const data: CollectionsRouteData = { collections }
+        const result = await getCollectionsPaged({ page, pageSize: PAGE_SIZE })
+        const data: CollectionsRouteData = { result }
         return { status: 'ok', data }
       } catch (error) {
         return errorEntry(error, '专栏列表')
@@ -153,8 +167,9 @@ export async function loadRouteData(route: RouteLocationNormalized): Promise<Rou
     case 'collection-detail': {
       const slug = typeof route.params.slug === 'string' ? route.params.slug : ''
       if (!slug) return { status: 'not-found' }
+      const page = normalizePageQuery(route.query.page)
       try {
-        const detail = await getCollectionBySlug(slug)
+        const detail = await getCollectionPaged(slug, { page, pageSize: PAGE_SIZE })
         const data: CollectionDetailRouteData = { detail }
         return { status: 'ok', data }
       } catch (error) {

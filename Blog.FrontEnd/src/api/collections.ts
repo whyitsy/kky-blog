@@ -1,5 +1,11 @@
 import { del, get, post, put } from './http'
-import type { CollectionDetailDto, CollectionDto, CollectionPayload } from '@/types'
+import type {
+  CollectionDetailDto,
+  CollectionDetailPagedDto,
+  CollectionDto,
+  CollectionPayload,
+  PagedResult,
+} from '@/types'
 
 /**
  * 专栏接口。
@@ -11,9 +17,36 @@ export function getCollections(includeUnpublished = false): Promise<CollectionDt
   return get<CollectionDto[]>('/api/collections', { includeUnpublished })
 }
 
+/**
+ * 公开专栏列表（分页，只含已发布专栏）。
+ * 排序由后端保证（SortOrder 升序、CreatedAt 升序）；pageSize 默认 12、最大 50。
+ */
+export function getCollectionsPaged(
+  params: { page?: number; pageSize?: number } = {},
+): Promise<PagedResult<CollectionDto>> {
+  return get<PagedResult<CollectionDto>>('/api/collections/paged', {
+    page: params.page,
+    pageSize: params.pageSize,
+  })
+}
+
 /** 按 slug 取专栏详情（含已发布文章）。未发布的专栏对匿名返回 404 */
 export function getCollectionBySlug(slug: string): Promise<CollectionDetailDto> {
   return get<CollectionDetailDto>(`/api/collections/${encodeURIComponent(slug)}`)
+}
+
+/**
+ * 公开专栏详情（分页文章，只含已发布文章，按专栏内 SortOrder 升序）。
+ * 未发布/不存在对非管理员返回 404。旧接口 `getCollectionBySlug` 保留给后台/兼容调用。
+ */
+export function getCollectionPaged(
+  slug: string,
+  params: { page?: number; pageSize?: number } = {},
+): Promise<CollectionDetailPagedDto> {
+  return get<CollectionDetailPagedDto>(`/api/collections/${encodeURIComponent(slug)}/paged`, {
+    page: params.page,
+    pageSize: params.pageSize,
+  })
 }
 
 /** 管理端按 id 取详情（含未发布文章） */
@@ -58,4 +91,3 @@ export function setCollectionPosts(
 ): Promise<CollectionDetailDto> {
   return put<CollectionDetailDto>(`/api/collections/${id}/posts`, { postIds, version })
 }
-

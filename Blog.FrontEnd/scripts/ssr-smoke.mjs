@@ -87,6 +87,57 @@ function paged(items, page = 1, pageSize = 12, total = items.length) {
   return { items, total, page, pageSize, totalPages: Math.max(1, Math.ceil(total / pageSize)) }
 }
 
+// 专栏分页 mock 数据：total=13 让第一页（12）与第二页（1）内容不同，便于验证 SSR 按页渲染
+const collectionDto = {
+  id: 'col-1',
+  title: '专栏A',
+  slug: 'smoke-column',
+  description: '专栏描述',
+  coverImage: '/api/files/col-cover.png',
+  sortOrder: 1,
+  isPublished: true,
+  postCount: 13,
+  version: 1,
+}
+const secondCollectionDto = {
+  id: 'col-2',
+  title: '专栏B',
+  slug: 'second-column',
+  description: '第二页专栏',
+  coverImage: '',
+  sortOrder: 2,
+  isPublished: true,
+  postCount: 0,
+  version: 1,
+}
+const collectionPostItem = {
+  id: postDto.id,
+  title: postDto.title,
+  slug: postDto.slug,
+  summary: '列表摘要',
+  coverImage: postDto.coverImage,
+  publishedAt: postDto.publishedAt,
+  viewCount: 42,
+  sortOrder: 1,
+}
+const collectionSecondPageItem = {
+  id: '33333333-3333-3333-3333-333333333333',
+  title: '第二页文章',
+  slug: 'page-two-post',
+  summary: '第二页摘要',
+  coverImage: '',
+  publishedAt: '2026-11-15T08:00:00+08:00',
+  viewCount: 1,
+  sortOrder: 13,
+}
+// 归档第二页（更早的月份组）条目：SSR 首屏不应包含它
+const archiveSecondPageItem = {
+  id: collectionSecondPageItem.id,
+  title: '更早的归档文章',
+  slug: 'older-archive-post',
+  publishedAt: collectionSecondPageItem.publishedAt,
+}
+
 const siteConfig = {
   siteName: 'Smoke Blog',
   logoName: 'S',
@@ -156,6 +207,40 @@ const mockApi = http.createServer((req, res) => {
     }
     return ok(res, paged([listItem], Number(url.searchParams.get('page')) || 1, 12, 1))
   }
+  if (path === '/api/posts/archives/paged') {
+    const page = Number(url.searchParams.get('page')) || 1
+    const pageSize = Number(url.searchParams.get('pageSize')) || 6
+    return ok(res, {
+      totalPosts: 2,
+      totalGroups: 2,
+      page,
+      pageSize,
+      hasMore: page < 2,
+      groups:
+        page >= 2
+          ? [
+              {
+                year: 2026,
+                month: 11,
+                items: [archiveSecondPageItem],
+              },
+            ]
+          : [
+              {
+                year: 2026,
+                month: 12,
+                items: [
+                  {
+                    id: postDto.id,
+                    title: postDto.title,
+                    slug: postDto.slug,
+                    publishedAt: postDto.publishedAt,
+                  },
+                ],
+              },
+            ],
+    })
+  }
   if (path === '/api/posts/archives') {
     return ok(res, [
       {
@@ -204,6 +289,34 @@ const mockApi = http.createServer((req, res) => {
   }
   if (path.startsWith('/api/tags/by-slug/')) return notFound(res, '标签不存在')
 
+  if (path === '/api/collections/paged') {
+    const page = Number(url.searchParams.get('page')) || 1
+    const pageSize = Number(url.searchParams.get('pageSize')) || 12
+    if (pageSize === 3) {
+      // 首页侧栏：只取前 3 个已发布专栏
+      return ok(res, paged([collectionDto, secondCollectionDto], 1, pageSize, 2))
+    }
+    return ok(
+      res,
+      paged(page >= 2 ? [secondCollectionDto] : [collectionDto], page, pageSize, 13),
+    )
+  }
+  const pagedCollectionMatch = path.match(/^\/api\/collections\/([^/]+)\/paged$/)
+  if (pagedCollectionMatch) {
+    const slug = decodeURIComponent(pagedCollectionMatch[1])
+    if (slug !== 'smoke-column') return notFound(res, '专栏不存在')
+    const page = Number(url.searchParams.get('page')) || 1
+    const pageSize = Number(url.searchParams.get('pageSize')) || 12
+    return ok(res, {
+      collection: collectionDto,
+      posts: paged(
+        page >= 2 ? [collectionSecondPageItem] : [collectionPostItem],
+        page,
+        pageSize,
+        13,
+      ),
+    })
+  }
   if (path === '/api/collections') {
     return ok(res, [
       {
@@ -621,6 +734,23 @@ try {
       assert.ok(archiveHtml.includes('12-01'))
       assert.ok(archiveHtml.includes('/post/smoke-post'))
     })
+    check('归档 SSR 只加载第一页月份组 + 输出视口懒加载哨兵', () => {
+      // 页头文章数使用 totalPosts（全部已发布文章数），不是已加载文章数
+      assert.ok(archiveHtml.includes('共 2 篇文章'))
+      // 第二页（更早）的月份组不在 SSR 首屏 HTML 中
+      assert.ok(!archiveHtml.includes('更早的归档文章'))
+      assert.ok(archiveHtml.includes('加载更早的归档'))
+      assert.ok(
+        apiRequests.some(
+          (r) =>
+            r.path === '/api/posts/archives/paged' &&
+            r.query.page === '1' &&
+            r.query.pageSize === '6',
+        ),
+      )
+      // 旧的全量归档接口保留，但公开页不再调用
+      assert.ok(!apiRequests.some((r) => r.path === '/api/posts/archives'))
+    })
     const collections = await request(ssrBase, '/collections')
     const collectionsHtml = await collections.text()
     check('专栏列表 200 + CollectionPage/ItemList', () => {
@@ -629,6 +759,35 @@ try {
       const blocks = jsonLdBlocks(collectionsHtml)
       assert.ok(blocks.some((b) => b['@type'] === 'CollectionPage'))
       assert.ok(blocks.some((b) => b['@type'] === 'ItemList'))
+    })
+    check('专栏列表分页：页头用总数、渲染分页链接、SSR 只请求分页接口', () => {
+      assert.ok(collectionsHtml.includes('共 13 个专栏'))
+      assert.ok(collectionsHtml.includes('/collections?page=2'))
+      assert.ok(
+        apiRequests.some(
+          (r) =>
+            r.path === '/api/collections/paged' &&
+            r.query.page === '1' &&
+            r.query.pageSize === '12',
+        ),
+      )
+      // 旧的全量专栏接口保留给后台，但公开列表不再调用
+      assert.ok(!apiRequests.some((r) => r.path === '/api/collections'))
+    })
+    const collectionsPage2 = await request(ssrBase, '/collections?page=2')
+    const collectionsPage2Html = await collectionsPage2.text()
+    check('专栏列表 ?page=2 请求后端第 2 页并渲染对应页内容', () => {
+      assert.equal(collectionsPage2.status, 200)
+      assert.ok(collectionsPage2Html.includes('专栏B'))
+      assert.ok(!collectionsPage2Html.includes('专栏A'))
+      assert.ok(
+        apiRequests.some(
+          (r) =>
+            r.path === '/api/collections/paged' &&
+            r.query.page === '2' &&
+            r.query.pageSize === '12',
+        ),
+      )
     })
     const collection = await request(ssrBase, '/collections/smoke-column')
     const collectionHtml = await collection.text()
@@ -640,6 +799,67 @@ try {
       assert.ok(blocks.some((b) => b['@type'] === 'CollectionPage'))
       assert.ok(blocks.some((b) => b['@type'] === 'ItemList'))
       assert.ok(blocks.some((b) => b['@type'] === 'BreadcrumbList'))
+    })
+    check('专栏详情分页：页头用文章总数、跨页编号从 01 开始、SSR 只请求分页接口', () => {
+      assert.ok(collectionHtml.includes('共 13 篇文章'))
+      assert.match(collectionHtml, /class="order"[^>]*>\s*01\s*</)
+      assert.ok(
+        apiRequests.some(
+          (r) =>
+            r.path === '/api/collections/smoke-column/paged' &&
+            r.query.page === '1' &&
+            r.query.pageSize === '12',
+        ),
+      )
+      assert.ok(!apiRequests.some((r) => r.path === '/api/collections/smoke-column'))
+    })
+    const collectionPage2 = await request(ssrBase, '/collections/smoke-column?page=2')
+    const collectionPage2Html = await collectionPage2.text()
+    check('专栏详情 ?page=2 请求后端第 2 页并渲染对应文章（跨页连续编号）', () => {
+      assert.equal(collectionPage2.status, 200)
+      assert.ok(collectionPage2Html.includes('第二页文章'))
+      assert.ok(!collectionPage2Html.includes('Smoke Post 原始标题'))
+      assert.ok(
+        apiRequests.some(
+          (r) =>
+            r.path === '/api/collections/smoke-column/paged' &&
+            r.query.page === '2' &&
+            r.query.pageSize === '12',
+        ),
+      )
+      // 第二页第一篇在专栏中的序号应为 13（跨页连续编号）
+      assert.match(collectionPage2Html, /class="order"[^>]*>\s*13\s*</)
+    })
+    const paperHeaders = { Cookie: 'blog-ui-theme=paper; blog-ui-mode=ink' }
+    const paperArchive = await request(ssrBase, '/archive', { headers: paperHeaders })
+    const paperArchiveHtml = await paperArchive.text()
+    check('墨纸主题归档：首屏只渲染第一页 + 输出懒加载哨兵', () => {
+      assert.equal(paperArchive.status, 200)
+      assert.match(paperArchiveHtml, /class="pp-archive-page"/)
+      assert.ok(paperArchiveHtml.includes('加载更早的归档'))
+      assert.ok(!paperArchiveHtml.includes('更早的归档文章'))
+    })
+    const paperCollections = await request(ssrBase, '/collections?page=2', {
+      headers: paperHeaders,
+    })
+    const paperCollectionsHtml = await paperCollections.text()
+    check('墨纸主题专栏列表：?page=2 渲染对应页 + 总数 + 纸媒分页器', () => {
+      assert.equal(paperCollections.status, 200)
+      assert.ok(paperCollectionsHtml.includes('专栏B'))
+      assert.ok(!paperCollectionsHtml.includes('专栏A'))
+      assert.ok(paperCollectionsHtml.includes('13 个系列'))
+      assert.ok(paperCollectionsHtml.includes('pp-pager'))
+    })
+    const paperCollection = await request(ssrBase, '/collections/smoke-column?page=2', {
+      headers: paperHeaders,
+    })
+    const paperCollectionHtml = await paperCollection.text()
+    check('墨纸主题专栏详情：?page=2 渲染对应文章 + 跨页编号 + 纸媒分页器', () => {
+      assert.equal(paperCollection.status, 200)
+      assert.ok(paperCollectionHtml.includes('第二页文章'))
+      assert.ok(paperCollectionHtml.includes('13 篇'))
+      assert.match(paperCollectionHtml, /class="pp-reading-num"[^>]*>\s*13\s*</)
+      assert.ok(paperCollectionHtml.includes('pp-pager'))
     })
     const missingCollection = await request(ssrBase, '/collections/missing')
     check('未知专栏 404', () => assert.equal(missingCollection.status, 404))
@@ -735,6 +955,17 @@ try {
     })
     check('文章详情只走 /api/posts/by-slug/{slug}', () => {
       assert.ok(apiRequests.some((r) => r.path === '/api/posts/by-slug/smoke-post'))
+    })
+    check('公开专栏/归档只调用分页接口（旧全量接口保留但 SSR 不再调用）', () => {
+      // 首页侧栏只取前 3 个专栏
+      assert.ok(
+        apiRequests.some(
+          (r) => r.path === '/api/collections/paged' && r.query.pageSize === '3',
+        ),
+      )
+      assert.ok(!apiRequests.some((r) => r.path === '/api/posts/archives'))
+      assert.ok(!apiRequests.some((r) => r.path === '/api/collections'))
+      assert.ok(!apiRequests.some((r) => r.path === '/api/collections/smoke-column'))
     })
   }
 

@@ -104,9 +104,18 @@ export interface ArchiveYearModel {
 }
 
 export interface ArchivePageModel {
+  /** 全部已发布文章数（不是已加载数量） */
   total: number
   loading: boolean
   years: ArchiveYearModel[]
+  /** 正在加载更早的归档（客户端视口懒加载） */
+  loadingMore: boolean
+  /** 是否还有更早的归档未加载 */
+  hasMore: boolean
+  /** 懒加载失败文案；空串表示没有错误（失败后不自动重试，需手动重试） */
+  loadError: string
+  /** 加载更早的归档（由视口哨兵自动触发或手动重试触发） */
+  loadMore: () => void
 }
 
 // ---------------------------------------------------------------- taxonomy（标签墙 / 分类墙）
@@ -133,14 +142,28 @@ export interface TaxonomyPageModel {
 export interface CollectionListPageModel {
   collections: CollectionDto[]
   loading: boolean
+  /** 已发布专栏总数（不是当前页数量） */
+  total: number
+  page: number
+  totalPages: number
+  /** 第 N 页的规范链接（/collections?page=N；第 1 页省略 page） */
+  pageLink: (page: number) => string
 }
 
 export interface CollectionDetailPageModel {
+  /** 适配后的专栏详情（posts 为当前页文章，仍兼容现有主题 UI） */
   detail: CollectionDetailDto | null
   loading: boolean
   notFound: boolean
   loadFailed: boolean
   retry: () => void
+  /** 专栏内已发布文章总数（不是当前页文章数） */
+  total: number
+  page: number
+  pageSize: number
+  totalPages: number
+  /** 第 N 页的规范链接（/collections/{slug}?page=N；第 1 页省略 page） */
+  pageLink: (page: number) => string
 }
 
 // ---------------------------------------------------------------- 404

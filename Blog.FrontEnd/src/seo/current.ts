@@ -115,21 +115,24 @@ export function resolvePageSeoKind(
     }
     case 'archive': {
       const data = dataOf<ArchiveRouteData>(entry)
-      const count = data?.groups.reduce((sum, group) => sum + group.items.length, 0) ?? 0
-      return { kind: 'archive', count }
+      return { kind: 'archive', count: data?.totalPosts ?? 0 }
     }
     case 'collections': {
       const data = dataOf<CollectionsRouteData>(entry)
       return {
         kind: 'collections',
-        count: data?.collections.length ?? 0,
-        collections: data?.collections.map((item) => ({ title: item.title, slug: item.slug })),
+        count: data?.result.total ?? 0,
+        collections: data?.result.items.map((item) => ({ title: item.title, slug: item.slug })),
       }
     }
     case 'collection-detail': {
       const data = dataOf<CollectionDetailRouteData>(entry)
       if (!data?.detail) return { kind: 'not-found' }
-      return { kind: 'collection', detail: data.detail }
+      // SEO 沿用现有 CollectionDetailDto 形状：当前页文章用于 ItemList
+      return {
+        kind: 'collection',
+        detail: { ...data.detail.collection, posts: data.detail.posts.items },
+      }
     }
     case 'privacy':
       return { kind: 'privacy' }

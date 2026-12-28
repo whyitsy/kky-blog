@@ -1,6 +1,7 @@
 import { del, get, post, put } from './http'
 import type {
   ArchiveGroupDto,
+  ArchivePageDto,
   CategoryDto,
   PagedResult,
   PostDetailDto,
@@ -55,6 +56,19 @@ export function searchPosts(keyword: string, page = 1, pageSize = 12): Promise<P
 
 export function getArchives(): Promise<ArchiveGroupDto[]> {
   return get('/api/posts/archives')
+}
+
+/**
+ * 归档分页（公开页 `/archive` 使用）：一页 = 若干个月份组，按年份/月份降序，只含已发布文章。
+ * pageSize 默认 6、最大 24；`hasMore` 表示是否还有更早的归档未加载。
+ */
+export function getArchivesPaged(
+  params: { page?: number; pageSize?: number } = {},
+): Promise<ArchivePageDto> {
+  return get<ArchivePageDto>('/api/posts/archives/paged', {
+    page: params.page,
+    pageSize: params.pageSize,
+  })
 }
 
 // ---- 管理端 CRUD ----

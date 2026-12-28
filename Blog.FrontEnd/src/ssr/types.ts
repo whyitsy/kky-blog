@@ -1,7 +1,7 @@
 import type {
   ArchiveGroupDto,
   CategoryDto,
-  CollectionDetailDto,
+  CollectionDetailPagedDto,
   CollectionDto,
   PagedResult,
   PostDetailDto,
@@ -45,15 +45,22 @@ export interface TaxonomyRouteData {
 }
 
 export interface ArchiveRouteData {
+  /** 首屏已加载的月份组（page 1，最多 pageSize 个月份组） */
   groups: ArchiveGroupDto[]
+  /** 全部已发布文章数（不是已加载文章数） */
+  totalPosts: number
+  totalGroups: number
+  page: number
+  pageSize: number
+  hasMore: boolean
 }
 
 export interface CollectionsRouteData {
-  collections: CollectionDto[]
+  result: PagedResult<CollectionDto>
 }
 
 export interface CollectionDetailRouteData {
-  detail: CollectionDetailDto
+  detail: CollectionDetailPagedDto
 }
 
 /** 公开路由名（与 router/index.ts 中 DefaultLayout 下的路由一一对应） */

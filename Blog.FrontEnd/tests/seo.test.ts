@@ -3,6 +3,8 @@ import assert from 'node:assert/strict'
 import {
   buildPath,
   categoryPath,
+  collectionDetailPath,
+  collectionListPath,
   homePagePath,
   isOwnedMediaPath,
   isValidSlug,
@@ -76,6 +78,17 @@ test('分页路径：第 1 页省略 page，保留搜索 keyword', () => {
   assert.equal(taxonomyPagePath('/categories/backend', 1), '/categories/backend')
   assert.equal(taxonomyPagePath('/categories/backend', 2), '/categories/backend?page=2')
   assert.equal(taxonomyPagePath('/tags/vue', 2), '/tags/vue?page=2')
+})
+
+test('专栏分页路径：第 1 页省略 page，详情路径编码 slug', () => {
+  assert.equal(collectionListPath(), '/collections')
+  assert.equal(collectionListPath(1), '/collections')
+  assert.equal(collectionListPath(2), '/collections?page=2')
+
+  assert.equal(collectionDetailPath('smoke-column'), '/collections/smoke-column')
+  assert.equal(collectionDetailPath('smoke-column', 1), '/collections/smoke-column')
+  assert.equal(collectionDetailPath('smoke-column', 3), '/collections/smoke-column?page=3')
+  assert.equal(collectionDetailPath('c sharp', 2), '/collections/c%20sharp?page=2')
 })
 
 test('buildPath 跳过空值并编码 query', () => {
