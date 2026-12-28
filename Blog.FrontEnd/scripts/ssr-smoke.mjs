@@ -130,6 +130,9 @@ const collectionSecondPageItem = {
   viewCount: 1,
   sortOrder: 13,
 }
+// 可变总数：前面的多页断言用 13，后面的单页断言临时改成 1 或 2
+let collectionsTotal = 13
+let collectionPostsTotal = 13
 // 归档第二页（更早的月份组）条目：SSR 首屏不应包含它
 const archiveSecondPageItem = {
   id: collectionSecondPageItem.id,
@@ -296,10 +299,13 @@ const mockApi = http.createServer((req, res) => {
       // 首页侧栏：只取前 3 个已发布专栏
       return ok(res, paged([collectionDto, secondCollectionDto], 1, pageSize, 2))
     }
-    return ok(
-      res,
-      paged(page >= 2 ? [secondCollectionDto] : [collectionDto], page, pageSize, 13),
-    )
+    const items =
+      collectionsTotal <= pageSize
+        ? [collectionDto, secondCollectionDto].slice(0, collectionsTotal)
+        : page >= 2
+          ? [secondCollectionDto]
+          : [collectionDto]
+    return ok(res, paged(items, page, pageSize, collectionsTotal))
   }
   const pagedCollectionMatch = path.match(/^\/api\/collections\/([^/]+)\/paged$/)
   if (pagedCollectionMatch) {
@@ -307,14 +313,15 @@ const mockApi = http.createServer((req, res) => {
     if (slug !== 'smoke-column') return notFound(res, '专栏不存在')
     const page = Number(url.searchParams.get('page')) || 1
     const pageSize = Number(url.searchParams.get('pageSize')) || 12
+    const items =
+      collectionPostsTotal <= pageSize
+        ? [collectionPostItem]
+        : page >= 2
+          ? [collectionSecondPageItem]
+          : [collectionPostItem]
     return ok(res, {
-      collection: collectionDto,
-      posts: paged(
-        page >= 2 ? [collectionSecondPageItem] : [collectionPostItem],
-        page,
-        pageSize,
-        13,
-      ),
+      collection: { ...collectionDto, postCount: collectionPostsTotal },
+      posts: paged(items, page, pageSize, collectionPostsTotal),
     })
   }
   if (path === '/api/collections') {
@@ -861,6 +868,47 @@ try {
       assert.match(paperCollectionHtml, /class="pp-reading-num"[^>]*>\s*13\s*</)
       assert.ok(paperCollectionHtml.includes('pp-pager'))
     })
+
+    // 单页（数据量小于每页条数）时专栏页仍显示分页器，避免本地只有少量专栏时看不到分页入口
+    collectionsTotal = 2
+    const singleCollections = await request(ssrBase, '/collections')
+    const singleCollectionsHtml = await singleCollections.text()
+    check('专栏列表只有一页时也渲染分页器（Aurora）', () => {
+      assert.equal(singleCollections.status, 200)
+      assert.ok(singleCollectionsHtml.includes('共 2 个专栏'))
+      assert.match(singleCollectionsHtml, /class="pagination"/)
+      assert.ok(!singleCollectionsHtml.includes('/collections?page=2'))
+    })
+    const paperSingleCollections = await request(ssrBase, '/collections', {
+      headers: paperHeaders,
+    })
+    const paperSingleCollectionsHtml = await paperSingleCollections.text()
+    check('墨纸主题专栏列表只有一页时也渲染分页器', () => {
+      assert.equal(paperSingleCollections.status, 200)
+      assert.ok(paperSingleCollectionsHtml.includes('2 个系列'))
+      assert.ok(paperSingleCollectionsHtml.includes('pp-pager'))
+    })
+
+    collectionPostsTotal = 1
+    const singleCollection = await request(ssrBase, '/collections/smoke-column')
+    const singleCollectionHtml = await singleCollection.text()
+    check('专栏详情只有一页时也渲染分页器（Aurora）', () => {
+      assert.equal(singleCollection.status, 200)
+      assert.ok(singleCollectionHtml.includes('共 1 篇文章'))
+      assert.match(singleCollectionHtml, /class="pagination"/)
+    })
+    const paperSingleCollection = await request(ssrBase, '/collections/smoke-column', {
+      headers: paperHeaders,
+    })
+    const paperSingleCollectionHtml = await paperSingleCollection.text()
+    check('墨纸主题专栏详情只有一页时也渲染分页器', () => {
+      assert.equal(paperSingleCollection.status, 200)
+      assert.ok(paperSingleCollectionHtml.includes('1 篇'))
+      assert.ok(paperSingleCollectionHtml.includes('pp-pager'))
+    })
+    collectionsTotal = 13
+    collectionPostsTotal = 13
+
     const missingCollection = await request(ssrBase, '/collections/missing')
     check('未知专栏 404', () => assert.equal(missingCollection.status, 404))
     const privacy = await request(ssrBase, '/privacy')

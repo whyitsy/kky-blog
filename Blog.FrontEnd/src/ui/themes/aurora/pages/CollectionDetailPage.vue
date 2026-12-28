@@ -86,6 +86,7 @@ function orderLabel(index: number): string {
         <p v-else class="empty">这一页没有文章，请通过下方分页返回前面的页码。</p>
 
         <PaginationBar
+          :show-single-page="model.page <= model.totalPages"
           :page="model.page"
           :total-pages="model.totalPages"
           :page-link="model.pageLink"

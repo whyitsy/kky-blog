@@ -98,6 +98,7 @@ function retry(): void {
       </ol>
 
       <PaperPager
+        :show-single-page="model.page <= model.totalPages"
         :page="model.page"
         :total-pages="model.totalPages"
         :page-link="model.pageLink"

@@ -64,6 +64,7 @@ const collections = computed(() => props.model.collections)
 
     <PaperPager
       v-if="!model.loading"
+      :show-single-page="model.page <= model.totalPages"
       :page="model.page"
       :total-pages="model.totalPages"
       :page-link="model.pageLink"

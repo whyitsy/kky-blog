@@ -12,6 +12,11 @@ import { RouterLink } from 'vue-router'
 const props = defineProps<{
   page: number
   totalPages: number
+  /**
+   * 只有一页时也渲染分页器（默认不渲染）。
+   * 专栏等数据量可能远小于每页条数的页面用它在单页时也保留可见的分页入口。
+   */
+  showSinglePage?: boolean
   /** 第 N 页的规范链接（由页面模型生成，含 ?page=N） */
   pageLink: (page: number) => string
 }>()
@@ -61,7 +66,11 @@ function notifyCell(cell: PageCell): void {
 </script>
 
 <template>
-  <nav v-if="totalPages > 1" class="pp-pager" aria-label="分页">
+  <nav
+    v-if="totalPages > 1 || (showSinglePage && totalPages === 1)"
+    class="pp-pager"
+    aria-label="分页"
+  >
     <RouterLink
       v-if="page > 1"
       :to="pageLink(page - 1)"
