@@ -719,10 +719,7 @@ jobs:
       group: deploy-production
       cancel-in-progress: false
 
-    # SSH action 默认 command_timeout 只有 10m。首次拉取 webapi/nginx/ssr 三个镜像
-    # （约 275 MiB）在慢网络上可能超过 10 分钟（v0.7.0 的部署即在拉取阶段被默认超时杀掉）。
-    # 作业超时必须大于下面的 SSH 命令超时，给 scp/健康检查留出余量。
-    timeout-minutes: 45
+    timeout-minutes: 15
 
     steps:
       # 需要仓库里的文件：下一步要把 compose 与部署脚本同步到服务器
@@ -754,9 +751,6 @@ jobs:
           username: ${{ secrets.DEPLOY_USER }}
           key: ${{ secrets.DEPLOY_SSH_KEY }}
           fingerprint: ${{ secrets.DEPLOY_HOST_FINGERPRINT }}
-          # 慢速网络下 docker compose pull 可能长时间无进展；放宽到 30m，避免
-          # 在“从 GHCR 拉取”阶段被默认 10m 杀掉（此时镜像未切换，线上仍为旧版本）。
-          command_timeout: 30m
           script: |
             cd /opt/blog
             bash tools/deploy/deploy.sh update ${{ github.sha }}
