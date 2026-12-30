@@ -681,7 +681,9 @@ onMounted(load)
           </label>
         </div>
         <span v-if="verificationError" class="hint-error">{{ verificationError }}</span>
-        <p class="hint">验证码只填 meta 标签的 content 值（不含 meta 标签本身）；留空则不输出对应验证 meta。</p>
+        <p class="hint">
+          用于在 Google Search Console / Bing Webmaster Tools / 百度搜索资源平台验证站点归属，仅在对应平台添加站点时使用；只填 meta 标签的 content 值（不含 meta 标签本身），留空则不输出对应验证 meta。未使用对应站长平台时可全部留空，不影响 canonical / sitemap / RSS 等站内 SEO 能力。
+        </p>
 
         <footer class="panel-actions">
           <button

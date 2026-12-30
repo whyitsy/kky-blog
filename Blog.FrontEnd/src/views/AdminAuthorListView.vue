@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import {
   createAuthor,
   deleteAuthor,
@@ -10,6 +10,7 @@ import {
 import { uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
 import { useSiteStore } from '@/stores/site'
+import { visibleAdminItems } from '@/utils/adminList'
 import type { AuthorDto } from '@/types'
 
 const site = useSiteStore()
@@ -23,6 +24,8 @@ const okMsg = ref('')
 const showForm = ref(false)
 const editingId = ref<string | null>(null)
 const uploading = ref(false)
+
+const visibleItems = computed(() => visibleAdminItems(items.value, editingId.value))
 
 const form = reactive<CreateAuthorPayload>({
   name: '',
@@ -243,7 +246,7 @@ async function onDelete(a: AuthorDto) {
         <span class="text-right">操作</span>
       </div>
 
-      <div v-for="a in items" :key="a.id" class="table-row">
+      <div v-for="a in visibleItems" :key="a.id" class="table-row">
         <span class="col-author">
           <span class="avatar avatar-fallback">
             <img v-if="a.avatar" class="avatar-img" :src="a.avatar" :alt="a.name" />
@@ -260,7 +263,9 @@ async function onDelete(a: AuthorDto) {
         </span>
       </div>
 
-      <p v-if="!items.length" class="empty">还没有作者</p>
+      <p v-if="!visibleItems.length" class="empty">
+        {{ editingId ? '正在编辑该作者，保存或取消后恢复列表' : '还没有作者' }}
+      </p>
     </div>
 
     <p class="hint">
