@@ -8,6 +8,7 @@ using Blog.Infrastructure.Caching;
 using Blog.Infrastructure.Diagnostics;
 using Blog.Infrastructure.Files;
 using Blog.Infrastructure.Images;
+using Blog.Infrastructure.Ops;
 using Blog.Infrastructure.Persistence;
 using Blog.Infrastructure.Persistence.Interceptors;
 using Blog.Infrastructure.Persistence.Repositories;
@@ -57,6 +58,14 @@ namespace Blog.Infrastructure
             services.AddScoped<ICollectionQueryRepository, CollectionQueryRepository>();
             services.AddScoped<IAnalyticsQueryRepository, AnalyticsQueryRepository>();
             services.AddScoped<IDashboardQueryRepository, DashboardQueryRepository>();
+            services.AddScoped<IOpsQueryRepository, OpsQueryRepository>();
+            services.AddScoped<IOpsRetentionStore, OpsRetentionStore>();
+
+            // Phase 3 运维与安全数据源写入（请求指标 / 安全事件 / SSR 路由事件 / 操作审计）
+            services.AddScoped<IRequestMetricsRecorder, RequestMetricsRecorder>();
+            services.AddScoped<ISeoRouteEventRecorder, SeoRouteEventRecorder>();
+            services.AddScoped<ISecurityEventRecorder, SecurityEventRecorder>();
+            services.AddScoped<IAuditLogRecorder, AuditLogRecorder>();
 
             // ---------------------------------------------------------------- 匿名分析
             // 时间抽象：保留清理与访客回退派生按站点时区计算自然日，测试可替换。

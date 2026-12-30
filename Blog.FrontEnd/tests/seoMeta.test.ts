@@ -40,9 +40,6 @@ const post = {
   content: '正文内容，带 **加粗** 与 `代码`。\n\n## 标题',
   summary: '',
   coverImage: '/api/files/cover.png',
-  seoTitle: null as string | null,
-  metaDescription: null as string | null,
-  ogImage: null as string | null,
   categoryId: 'c1',
   categoryName: '后端',
   categorySlug: 'backend',
@@ -106,7 +103,7 @@ test('首页无站点描述时回退站点名；无规范域名时不产出绝�
   assert.equal(seo.rssUrl, undefined)
 })
 
-test('文章：SeoTitle 优先、描述回退顺序、canonical、OG article', () => {
+test('文章：标题使用文章标题、描述回退顺序、canonical、OG article', () => {
   const seo = buildPageSeo({ kind: { kind: 'post', post }, site: SITE, baseUrl: BASE })
   assert.equal(seo.title, '原始标题 - 测试站点')
   assert.equal(seo.description, '正文内容，带 加粗 与 代码。 标题')
@@ -121,49 +118,39 @@ test('文章：SeoTitle 优先、描述回退顺序、canonical、OG article', (
   assert.deepEqual(seo.article?.tags, ['Vue'])
 
   const custom = buildPageSeo({
-    kind: {
-      kind: 'post',
-      post: { ...post, seoTitle: '自定义 SEO 标题', metaDescription: '自定义描述', summary: '摘要' },
-    },
+    kind: { kind: 'post', post: { ...post, title: '自定义文章标题', summary: '摘要优先于正文' } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(custom.title, '自定义 SEO 标题 - 测试站点')
-  assert.equal(custom.description, '自定义描述')
+  assert.equal(custom.title, '自定义文章标题 - 测试站点')
+  assert.equal(custom.description, '摘要优先于正文')
 
-  const withSummary = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, summary: '摘要优先于正文' } },
+  // 文章标题不使用 slug；标题为空时回退「文章」
+  const emptyTitle = buildPageSeo({
+    kind: { kind: 'post', post: { ...post, title: '', summary: '摘要' } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(withSummary.description, '摘要优先于正文')
+  assert.equal(emptyTitle.title, '文章 - 测试站点')
 })
 
-test('文章描述：显式字段不做静默截断；自动回退按 120 字截断', () => {
-  const longDescription = '长'.repeat(300)
+test('文章描述：摘要原样输出；自动回退按 120 字截断', () => {
+  const longSummary = '长'.repeat(300)
   const seo = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, metaDescription: longDescription } },
+    kind: { kind: 'post', post: { ...post, summary: longSummary } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(seo.description, longDescription)
+  assert.equal(seo.description, longSummary)
 
   const longMarkdown = '正'.repeat(200)
   const fallback = resolvePostDescription({ content: longMarkdown })
   assert.equal([...fallback].length, AUTO_DESCRIPTION_MAX_CHARS + 1)
   assert.ok(fallback.endsWith('…'))
-  assert.equal(resolvePostDescription({ metaDescription: ' 显式 ', content: longMarkdown }), '显式')
   assert.equal(resolvePostDescription({ summary: ' 摘要 ', content: longMarkdown }), '摘要')
 })
 
-test('文章 OG 图回退：OgImage → 封面 → 站点默认', () => {
-  const withOg = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, ogImage: '/api/files/og.png' } },
-    site: SITE,
-    baseUrl: BASE,
-  })
-  assert.equal(withOg.ogImage, 'https://www.kkynet.site/api/files/og.png')
-
+test('文章 OG 图回退：封面 → 站点默认', () => {
   const noCover = buildPageSeo({
     kind: { kind: 'post', post: { ...post, coverImage: '' } },
     site: SITE,

@@ -6,6 +6,8 @@
 > 需要你裁定的阻塞项、默认项与旧数据问题：[待决策事项](./待决策事项.md)。**2026-12-27 已裁定**：最终执行以 [待决策事项](./待决策事项.md) §6 为准；与此处旧建议冲突的以裁定为准。
 > 实施范围与验收见 [阶段二交付说明](./阶段二交付说明.md)，当前生产部署快照见 [部署手册](./部署手册.md)。
 
+> **2026-12-31 变更注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 字段及看板中的“缺 SEO 标题 / 缺 Meta 描述 / 缺 OG 分享图”统计已移除（迁移 `20261230170008_RemovePostSeoFieldsAndAddOpsPhase3`）。文章标题默认使用文章标题，描述回退摘要/正文纯文本，分享图回退封面/站点默认图；站点级 `SiteDescription`/`SiteDefaultOgImage` 与 Google/Bing/百度站长验证码保留。正文中涉及这三个文章级字段、导入映射与 SEO 字段列表的历史设计仅作记录，以本注记、[分析后端接口契约](./分析后端接口契约.md) 与当前代码为准；Phase 3 运维/安全数据源已于同日接入（见关联文档 §4.9 与契约 §7）。
+
 > **裁定覆盖（2026-12-27）**：旧 URL/旧 GUID/旧筛选**不做 301**，公开页只用新规范地址；**不迁移 Giscus 旧评论**（不新增 `CommentTerm`）；slug 由 **DeepSeek API** 生成/回填（需 `DEEPSEEK_API_KEY`）；原始 IP 长期保留（与事件同周期 730 天，A08/A09）；离线 IP 地理统计需做；**不接入 Search Console/Bing/百度自动数据**；**不做发布前备份**；迁移回填后收紧 NOT NULL/唯一约束，不保证旧版本回滚；SSR 采用 Node 服务（先 256 MB），主题 Cookie 水合、SSR 内部只读接口/限流按建议执行；沿用现有 `v*` tag 发布流程。正文中旧 URL 301、`SlugHistory`/`CommentTerm`/Giscus 迁移、发布前备份、原始 IP 30 天清空等评审期默认值均已被本节裁定覆盖。
 > 本文最初是方案评审稿，不含实现代码；现已按裁定实施（见文首状态）。涉及合规的表述是工程建议，不构成法律意见。
 
@@ -16,7 +18,7 @@
 3. **推荐公开页运行时 SSR（Vite SSR，Node 服务），后台/登录继续 SPA**。理由：保留现有 Vue、路由、主题和页面模型，避免 Nuxt 重写；对百度、IM 分享、无 JS 爬虫都能给出真实 HTML，并且能在服务端做真正的 301/404。纯客户端 head 更新只能算过渡。若确定放弃百度/非 JS 抓取且能接受发布后重建，可退而求其次做预渲染，见 §3.3。
 4. **URL 从 GUID 切到 slug 必须与“服务端 301 + SSR”在同一发布窗口上线**；否则会同时产生重复内容、旧链无 301、评论丢失。**特别注意：Giscus 目前用 `data-mapping="pathname"` + `data-strict="0"`，文章路径从 `/post/{guid}` 变到 `/post/{slug}` 后旧评论不会自动对应**。必须先（上线前）在测试仓库验证评论映射方案并回填 `CommentTerm`，再在切换窗口同时完成 SSR/301、链接切换与 Giscus 新映射（§3.2.4、§3.7）。**（已由裁定覆盖：不做旧 URL 301，旧 GUID/旧筛选按失效处理；不迁移 Giscus 旧评论、不新增 `CommentTerm`。）**
 5. **slug 覆盖文章、分类、标签**；专栏已有 slug。URL 使用 `https://www.kkynet.site/post/{slug}` 形式（无尾斜杠、小写、连字符），旧 GUID、旧 slug、带查询的筛选 URL 设计时由服务端 301 到规范地址（**最终裁定不做旧 URL 301，旧地址按失效处理**）。
-6. **站点级 SEO 配置与文章级 SEO 字段**：规范域名用配置 `Site:PublicBaseUrl`（.env 为 `SITE_PUBLIC_BASE_URL`，映射到 `Site__PublicBaseUrl`）；站点描述/默认分享图/站长验证码放 `SiteConfig`；文章增加 `Slug`、`SeoTitle`、`MetaDescription`（以及可选 OG 图）、`CommentTerm` 与 `SlugHistory`。
+6. **站点级 SEO 配置与文章级 SEO 字段**：规范域名用配置 `Site:PublicBaseUrl`（.env 为 `SITE_PUBLIC_BASE_URL`，映射到 `Site__PublicBaseUrl`）；站点描述/默认分享图/站长验证码放 `SiteConfig`；文章增加 `Slug`、`SeoTitle`、`MetaDescription`（以及可选 OG 图）、`CommentTerm` 与 `SlugHistory`。（**2026-12-31 注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 已移除，仅保留 `Slug`；站点级配置保留；`CommentTerm`/`SlugHistory` 按裁定未做。）
 7. **sitemap / robots / RSS 由 WebApi 动态生成**（发布/修改/删除/改 slug 时主动失效缓存，短 TTL 兜底；不宣称“即时”到绕过缓存），Nginx 对外暴露；不依赖已下线的 sitemap ping，交给 Google Search Console / Bing Webmaster / 百度站长平台提交与观察。
 8. **IP 记录要做，但按最小化原则**：原始 IP 保留 30 天后清空（**最终裁定 A08/A09 改为与事件同周期 730 天保留**），**不另存长期 IP 哈希**；有 Cookie 的访客用第一方匿名 `VisitorId`（180 天，已披露），无 Cookie 的用按日派生 ID（不跨日关联，但原始 IP 在保留期内仍可关联）；后台默认脱敏展示，完整 IP 仅安全页签（AdminOnly）可见；不导出、不写入应用日志/第三方（现有 Nginx 访问日志的保留与访问另按运维策略管理）。做隐私政策页与可执行的退出机制（`blog_optout` Cookie + 客户端标记，服务端拒收）。
 
@@ -118,7 +120,7 @@
 - 发布/下线/删除/修改 slug/修改 SEO 字段等管理操作，可另建 `AuditLogs` 记录 `actorUserId`、动作、目标、变更摘要；它回答“数据对象何时被谁改过”，不同于流量统计。
 - 运维/SEO 状态：WebApi 中间件聚合 `RequestMetrics`（状态码/耗时，无 IP），SSR 上报 `SeoRouteEvents`（301/404/410 路径，无 IP）；这些都按关联文档 §4.9 设计，**不能**塞进匿名 `AnalyticsEvents`，也不阻塞埋点首期。
 
-> 实施结果（v0.7.0）：前端 SDK 已上报前 6 个客户端事件（`page_view`/`page_leave`/`search_submit`/`search_result_click`/`post_click`/`outbound_click`）；`web_vitals` 仅保留在后端白名单，SDK 未上报，`code_copy`/`share_click` 未实现（B17 后置）。服务端安全/审计事件（`SecurityEvents`/`AuditLogs`/`RequestMetrics`/`SeoRouteEvents`）均未实现（B16，Phase 3）。
+> 实施结果（v0.7.0）：前端 SDK 已上报前 6 个客户端事件（`page_view`/`page_leave`/`search_submit`/`search_result_click`/`post_click`/`outbound_click`）；`web_vitals` 仅保留在后端白名单，SDK 未上报，`code_copy`/`share_click` 未实现（B17 后置）。服务端安全/审计事件（`SecurityEvents`/`AuditLogs`/`RequestMetrics`/`SeoRouteEvents`）在 v0.7.0 未实现，**已于 2026-12-31 接入**（B16，Phase 3；见 [分析后端接口契约](./分析后端接口契约.md) §7）。
 
 #### 2.2.3 与 `ViewCount` 的关系
 
@@ -356,9 +358,9 @@
 
 #### 3.2.2 数据模型与接口
 
-> **实际实现（v0.7.0）**：Post/Category/Tag 均已有 `Slug`（数据库 NOT NULL + 过滤唯一索引，长度上限 200，未收紧为建议的 120）与 `SeoTitle`/`MetaDescription`/`OgImage`；**未新增** `SlugHistory`、`CommentTerm`（A03/A05 裁定不做旧 URL 301 与旧评论迁移）；未实现 `/api/seo/resolve`、`/api/posts/slug/{slug}`、`/api/collections/resolve/{slug}`。公开按 slug 读取接口为 `GET /api/posts/by-slug/{slug}`、`GET /api/categories/by-slug/{slug}`、`GET /api/tags/by-slug/{slug}`，专栏沿用 `GET /api/collections/{slug}`；SSR 带 `X-SSR-Internal-Token` 调用只读接口并按自身路由规则返回 301/404。以下为设计记录。
+> **实际实现（v0.7.0）**：Post/Category/Tag 均已有 `Slug`（数据库 NOT NULL + 过滤唯一索引，长度上限 200，未收紧为建议的 120）与 `SeoTitle`/`MetaDescription`/`OgImage`；**文章级 `SeoTitle`/`MetaDescription`/`OgImage` 已于 2026-12-31 移除**（见文首注记）。**未新增** `SlugHistory`、`CommentTerm`（A03/A05 裁定不做旧 URL 301 与旧评论迁移）；未实现 `/api/seo/resolve`、`/api/posts/slug/{slug}`、`/api/collections/resolve/{slug}`。公开按 slug 读取接口为 `GET /api/posts/by-slug/{slug}`、`GET /api/categories/by-slug/{slug}`、`GET /api/tags/by-slug/{slug}`，专栏沿用 `GET /api/collections/{slug}`；SSR 带 `X-SSR-Internal-Token` 调用只读接口并按自身路由规则返回 301/404，同一令牌还用于内部观测上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`，见契约 §5/§7）。以下为设计记录。
 
-- `Post` 新增 `Slug`（**先保持可空**）、`SeoTitle`（可空）、`MetaDescription`（可空）、`OgImage`（可空，仅允许本站媒体地址，复用 `MediaPath` 校验）、`CommentTerm`（可空，见 §3.2.4）。新增字段遵循 `FieldLimits`、`Update` 方法与乐观锁模式。应用层保证新/改文章必须有合法 slug；是否把数据库列收紧为 NOT NULL 放到“不再需要回滚到未支持 slug 的旧镜像”之后（见下文迁移策略）。
+- `Post` 新增 `Slug`（**先保持可空**）、`SeoTitle`（可空）、`MetaDescription`（可空）、`OgImage`（可空，仅允许本站媒体地址，复用 `MediaPath` 校验）、`CommentTerm`（可空，见 §3.2.4）。新增字段遵循 `FieldLimits`、`Update` 方法与乐观锁模式。应用层保证新/改文章必须有合法 slug；是否把数据库列收紧为 NOT NULL 放到“不再需要回滚到未支持 slug 的旧镜像”之后（见下文迁移策略）。（**2026-12-31 注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 已移除，`CommentTerm` 按 A05 未做；仅 `Slug` 落地。）
 - `Category`、`Tag` 新增 `Slug`（唯一过滤索引，软删除过滤方式与现有索引一致；同样先可空、由应用层保证已发布/公开项有值）；`Collection` 保留现有 `Slug`（现有数据也纳入 history 体系）。
 - 新增 `SlugHistory`：`Id`、`EntityType`（post/collection/category/tag）、`EntityId`、`OldSlug`、`CreatedAt`；唯一 `(EntityType, OldSlug)`；slug 变更时写入旧值（同事务）。解析旧 slug 时查 history 并 301 到当前 slug（**四类实体都适用**）；同 slug 若同时被其他实体占用则拒绝。可加 `RedirectStatusCode` 便于以后 410；第一期统一 301。
 - DTO/接口：
@@ -366,7 +368,7 @@
   - 公开查询：文章 `GET /api/posts/slug/{slug}`（或 `GET /api/posts/resolve/{key}`，同时接受 id/slug，返回规范 slug 与重定向信息）；保留现有 `GET /api/posts/{id:guid}` 供后台/旧客户端；新增分类/标签按 slug 查询；`GET /api/collections/resolve/{slug}` 等。建议做一个只读的 `GET /api/seo/resolve?path=/post/...` 供 SSR 统一判定：返回目标类型、实体、规范路径、301/404/410 标记；SSR 再调用对应的公开数据接口取内容，避免 SSR 自己复制业务规则。（实际实现如上：`by-slug` 接口，未实现 resolve 接口。）
   - **只读与限流**：所有供 SSR/爬取使用的公开读取接口必须不计数（不写 `ViewCount`、不写分析事件）；在 `feat/viewcount-cutover` 完成前，SSR 不能使用旧计数 GET，需先提供匿名只读文章接口（不能复用需要登录的 `/readonly`）。SSR Node 对 WebApi 的内部调用来自同一容器 IP，现有按 IP 限流会共享桶（搜索 20/2s、默认 120/20s 等）：要么为 SSR 提供仅内网可达、带服务令牌的独立接口/限流桶（更高配额或豁免），要么在 WebApi 明确识别可信的内部来源并施加单独限额；**不要**把公网 `X-Forwarded-For` 直接透传给 SSR 调用，也不要让 SSR 突发抓取把 429 传成整站 5xx。
   - 后台创建/更新文章、分类、标签的请求体增加 `slug`/SEO 字段；字段长度、字符集、冲突错误码（`DuplicateResource`）与现有服务风格一致；更新 slug 时同一事务写 history、清缓存。
-  - 导入兼容（front matter）：现状 `buildImportPlan` 中 `description` 是 `summary` 的 fallback（`summary > description > excerpt`）；新增 `MetaDescription` 后要明确：`summary` → `Summary`，`description` **同时**作为 `MetaDescription` 的优先来源，并在 `summary` 缺失时保留对 `Summary` 的旧 fallback（不破坏旧文件）；新增 `slug` / `seoTitle` / `ogImage` 的解析与校验（冲突/非法时提示并回退自动生成，不静默覆盖用户值），更新 `PostEditor` 的 front matter 说明、导入预览与 `markdownImport.test.ts`。
+  - 导入兼容（front matter）：现状 `buildImportPlan` 中 `description` 是 `summary` 的 fallback（`summary > description > excerpt`）；新增 `MetaDescription` 后要明确：`summary` → `Summary`，`description` **同时**作为 `MetaDescription` 的优先来源，并在 `summary` 缺失时保留对 `Summary` 的旧 fallback（不破坏旧文件）；新增 `slug` / `seoTitle` / `ogImage` 的解析与校验（冲突/非法时提示并回退自动生成，不静默覆盖用户值），更新 `PostEditor` 的 front matter 说明、导入预览与 `markdownImport.test.ts`。（**2026-12-31 实际实现**：文章级 SEO 字段已移除，导入器只保留 `description` 作为 `summary` 的回退来源 `summary > description > excerpt`，不再解析/写入 `seoTitle`/`metaDescription`/`ogImage`。）
   - 写操作后缓存失效：项目**已有主动失效 + TTL**（`PostService` 更新/发布时清 Post 相关缓存，`SiteService` 配置/社交链接更新清对应 key，分类/标签/作者等变更清 `SiteStats`）。应扩展现有失效点：文章创建/更新/发布/删除/改 slug 时同时清 **sitemap、RSS、旧 slug 解析、站点 SEO 配置**相关缓存（或明确约定 TTL 兜底，sitemap/RSS 建议 5–15 分钟）；`SlugHistory` 写入与缓存失效在同一事务提交后执行。不要声称“当前没有主动失效”。
 - 前台使用：`PostListItemDto`、`PostDetailDto`、`CategoryDto`、`TagDto`、搜索结果、归档、专栏文章卡、后台预览、搜索弹窗等所有 `/post/{id}` 链接统一换成 slug；**两个主题都要改**（Aurora 的 `PostCard`/`ArchivePage`/`CollectionDetailPage` 等；Paper 的 `HomePage`/`PostListPage`/`ArchivePage`/`CollectionDetailPage`/`PostDetailPage` 等），用 `grep -rn "/post/\|categoryId=\|tagId=" Blog.FrontEnd/src` 生成迁移清单。页面模型/数据控制器负责拼 URL，避免每处手拼。`src/views/me/MyPostListView.vue` 的预览链接同样更新。文章详情路由 `post/:slug`，并保留 `/post/:id` 兼容解析（SSR 阶段做 301；SPA 回退阶段用 `router.replace` 到 slug，避免用户看到两套地址）。
 - 回填与迁移（expand/contract，避免自动迁移的长事务与旧镜像不兼容）：
@@ -529,7 +531,7 @@ Nginx
   - `SiteDefaultOgImage`（本站媒体地址；校验沿用 `MediaPath` 白名单，空则用默认静态图）；
   - `SiteVerificationGoogle`、`SiteVerificationBing`、`SiteVerificationBaidu`（站长验证 meta 内容；空则不输出）；
   - `SiteRssEnabled` 之类开关可后置；时区最终由 `Analytics:Timezone` 提供（默认 `Asia/Shanghai`），未放入 `SiteConfig`。
-- `Post`：`SeoTitle`（可空，建议 ≤60 个中文字符的软限制；数据库上限留 200）、`MetaDescription`（可空，建议 80–160 中文字符；数据库上限留 300）、`OgImage`（可空，媒体白名单）、`CommentTerm`（见 §3.2.4）。缺省回退：标题 → 文章标题；描述 → 摘要/正文纯文本前约 120 字（去除 Markdown 标记与 HTML）；OG 图 → 封面 → 站点默认。
+- `Post`：`SeoTitle`（可空，建议 ≤60 个中文字符的软限制；数据库上限留 200）、`MetaDescription`（可空，建议 80–160 中文字符；数据库上限留 300）、`OgImage`（可空，媒体白名单）、`CommentTerm`（见 §3.2.4）。缺省回退：标题 → 文章标题；描述 → 摘要/正文纯文本前约 120 字（去除 Markdown 标记与 HTML）；OG 图 → 封面 → 站点默认。（**2026-12-31 注记**：`SeoTitle`/`MetaDescription`/`OgImage` 三个文章级字段已移除，上述回退规则保留并成为唯一来源；`CommentTerm` 按 A05 未做。）
 - `Category`/`Tag`：slug 之外，描述可选（SEO 页需要）；标签页默认无描述，用模板生成。
 - 后台编辑必须支持预览：搜索结果片段预览（标题/描述/URL）与分享卡片预览（标题/描述/图），并提示缺省回退值与长度；修改 slug 影响旧链接的警告；保存走现有乐观锁。 
 - Slug、SEO 字段、OG 图的长度/字符集校验加入 `FieldLimits`；错误返回 4001/4003，与现有服务风格一致；写后清相关缓存。
@@ -539,7 +541,7 @@ Nginx
 | 页面 | 标题 | 描述 | 规范 URL | robots | 主要 JSON-LD |
 |---|---|---|---|---|---|
 | 首页 | `${siteName}` 或 `${siteName} - ${短描述}` | 站点描述 | `/` | index,follow | `WebSite` + `Person`（作者） |
-| 文章 | `${SeoTitle || 标题} - ${siteName}` | `MetaDescription` 或自动摘要 | `/post/{slug}` | index,follow | `BlogPosting` + `BreadcrumbList` |
+| 文章 | `${标题} - ${siteName}`（原 `SeoTitle` 已移除） | 摘要/正文自动回退（原 `MetaDescription` 已移除） | `/post/{slug}` | index,follow | `BlogPosting` + `BreadcrumbList` |
 | 分类/标签页 | `${分类/标签名} - ${siteName}` | 模板描述或分类描述 | `/categories/{slug}`、`/tags/{slug}` | 有内容 index；空页 noindex,follow | `CollectionPage` + `ItemList` + `BreadcrumbList` |
 | 专栏列表/详情 | 专栏名 - 站点名 | 专栏描述 | `/collections`、`/collections/{slug}` | index,follow | `CollectionPage` + `ItemList` + `BreadcrumbList` |
 | 文章列表/归档 | 列表/归档 - 站点名 | 站点描述 | `/posts`、`/archive` | index,follow；分页自规范 | `CollectionPage`（可选） |
@@ -659,7 +661,7 @@ Nginx
 ### 3.9 内容与编辑规范
 
 - 每篇文章有明确 slug（可读、稳定）、有描述（自动回退但鼓励填写）、有封面或默认分享图；长文标题/描述不堆关键词。
-- 标题层级、目录、代码块、公式、图片 alt 在编辑器与 Markdown 导入中保持；导入器 front matter 已支持 `title / summary / description / tags / category / cover / draft` 以及 `slug`/`seoTitle`/`ogImage`（`buildImportPlan`）：`summary` → `Summary`，`description` → `MetaDescription` 并保留 `Summary` 的旧 fallback（`summary > description > excerpt`）；在导入预览与测试中固定这些优先级，避免导入丢失或误用 description。
+- 标题层级、目录、代码块、公式、图片 alt 在编辑器与 Markdown 导入中保持；导入器 front matter 已支持 `title / summary / description / tags / category / cover / draft` 以及 `slug`/`seoTitle`/`ogImage`（`buildImportPlan`）：`summary` → `Summary`，`description` → `MetaDescription` 并保留 `Summary` 的旧 fallback（`summary > description > excerpt`）；在导入预览与测试中固定这些优先级，避免导入丢失或误用 description。（**2026-12-31 实际实现**：文章级 SEO 字段已移除，导入器不再映射 `seoTitle`/`metaDescription`/`ogImage`；`description` 仅作为 `summary` 的回退来源 `summary > description > excerpt`。）
 - 更新时间与发布日期：后台展示并允许更新；`lastmod` 以 `UpdatedAt ?? PublishedAt`；不要为了 SEO 伪造更新时间（无实际修改不改）。
 - 内链：新文章优先链接到同专栏/同主题旧文章，旧文章回链；收藏/系列通过专栏组织。不要为了 SEO 批量制造低质量链接。
 - 陈旧内容：`陈旧内容` 列表（关联文档）配合运营决定更新/合并/下线；不要为了“更新日期”无意义地改文。
@@ -669,7 +671,7 @@ Nginx
 
 ### 3.10 SEO 运营与数据后台
 
-> **实施结果（v0.7.0）**：后台 SEO 页签已上线站内完整度统计（含占位 slug）、sitemap 统计与站长平台入口；404/301 列表依赖的 `SeoRouteEvents` 与 GSC/Bing/百度自动数据未接入（B14/B16，Phase 3）。
+> **实施结果（v0.7.0）**：后台 SEO 页签已上线站内完整度统计（含占位 slug）、sitemap 统计与站长平台入口；`SeoRouteEvents`（404/301/410 列表）已于 2026-12-31 接入（B16，Phase 3）；GSC/Bing/百度自动数据按裁定 B14 不接入；文章级 `SeoTitle`/`MetaDescription`/`OgImage` 与缺失统计已于同日移除。
 
 - 站点配置（`/admin/site`）新增 SEO 区块：站点描述、默认 OG 图、站长验证码、规范域名（只读展示，来自环境变量）、sitemap/RSS 链接与最近生成时间。字段修改走乐观锁、缓存失效与长度校验。
 - 文章编辑器 SEO 区（见 §3.4.1）与发布前提示：缺 slug/缺描述/缺封面/标题过长等；允许保存但列出待办，不强制阻塞发布（除非产品决定）。
@@ -765,7 +767,7 @@ Nginx
 | 规范域名 | `https://www.kkynet.site`；`SITE_PUBLIC_BASE_URL` → `Site__PublicBaseUrl` 注入；deploy.sh 生成的 Caddyfile 明确 apex→www 与 HTTP→HTTPS 301 并验证 |
 | slug 生成 | 服务器权威；标题→拼音/英文，失败回退 `post-{短id}`；可手动改；分类/标签同样；回填需人工抽样检查 |
 | Giscus 迁移 | 上线前验证 `specific`/`number` 与 `data-strict` 组合（旧 Discussion 无哈希）；先回填 `CommentTerm`/预迁移，未验证不上线 URL 切换与 301 |
-| SEO 字段 | 先做 `Slug` + `SeoTitle` + `MetaDescription` + `OgImage`；不存 keywords；站点描述/默认图/验证码入 SiteConfig |
+| SEO 字段 | 先做 `Slug` + `SeoTitle` + `MetaDescription` + `OgImage`；不存 keywords；站点描述/默认图/验证码入 SiteConfig（**2026-12-31 注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 已移除，保留 `Slug` 与站点级 `SiteDescription`/`SiteDefaultOgImage`/站长验证码） |
 | 搜索页 | `/posts?keyword=` 统一走 SSR 并输出 noindex,follow（不按 query 分流到 SPA）；不输出 SearchAction；不在 sitemap |
 | 已删文章状态 | 404 或 410：建议已发布后删除用 410（需确认现有软删流程能否可靠区分）；否则 404 |
 | SSR 资源预算 | 先设 256 MB 上限、观察内存与延迟；必要时升配或加缓存 |
@@ -784,14 +786,14 @@ Nginx
 
 两份文档统一使用 Phase 0–4 命名（前四阶段为主线，Phase 4 可选；见关联文档 §7）：
 
-> **实施状态（2026-12-28，随 `v0.7.0`）**：阶段二实际将 Phase 1–2 的范围合并随 `feat/stage2-analytics-seo`（PR #83）交付：SEO 数据层/SSR/slug 链接、第一方埋点与 `ViewCount` 周期物化、后台看板与 SEO/运维页签均已完成；Phase 3 的运维/安全数据源与 GSC 数据、字体/CWV 等可选功能未做（见 [阶段二交付说明](./阶段二交付说明.md) §6）。下表保留原分阶段设计。
+> **实施状态（2026-12-31）**：阶段二实际将 Phase 1–2 的范围合并随 `feat/stage2-analytics-seo`（PR #83）交付：SEO 数据层/SSR/slug 链接、第一方埋点与 `ViewCount` 周期物化、后台看板与 SEO/运维页签均已完成；Phase 3 的运维/安全数据源（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs` 与内部上报）已于 2026-12-31 接入，文章级 SEO 字段同日移除；GSC 数据（按裁定 B14 不接）、字体/CWV 等可选功能未做（见 [阶段二交付说明](./阶段二交付说明.md) §6、§14）。下表保留原分阶段设计。
 
 | 阶段 | 埋点/SEO 工作 | 数据分析/后台图表工作 | 依赖/说明 |
 |---|---|---|---|
 | **Phase 0（现在）** | 无阻塞项；可先做隐私页/robots/noindex 等独立小改；确定 Giscus 迁移方案与 SSR/预渲染决策；确认部署/备份/变量升级方案 | 后台“数据看板”骨架 + 内容存量图表（旧 ViewCount 标注） | 内容图表不依赖埋点；先交付可见价值 |
 | **Phase 1** | **埋点底座**（事件表、采集接口、SDK、隐私/退出、访问明细最小版）与 **SEO 数据底座**（slug/history/SEO 字段/`CommentTerm`/站点 SEO 配置、API、编辑器与导入兼容、SPA 双路由支持；站点级 robots/noindex 头；sitemap/RSS 代码但暂不对外宣称；Giscus 测试仓库验证与 `CommentTerm` 回填）；采集稳定对账后由独立 `feat/viewcount-cutover` 切换 `ViewCount` | 内容页补充消费指标；访问明细页；`ViewCount` 切换及缓存处理 | 埋点尽早开始积累；SEO 数据模型先落地但**不切公开链接**；`ViewCount` cutover 在埋点之后、SSR 之前；Giscus 验证是 Phase 2 的门禁 |
 | **Phase 2** | **SSR 上线 + URL 切换**（真实 HTML/状态码/canonical/OG/JSON-LD）、Giscus 同一窗口切换/验证、sitemap/robots/RSS 公开、提交站长平台、持续修 404/重定向；发布前备份与发布后回滚演练 | 流量/读者/搜索页签在有数据后上线；总览流量 KPI | 数据从 Phase 1 开始积累；SSR 需在预发验证且不计数、不触发内部限流；URL 切换与 Giscus 在同一发布窗口；SSR 上线须在 ViewCount cutover 之后或有匿名只读接口 |
-| **Phase 3** | SEO 运营后台、GSC 性能数据接入（可选；索引覆盖人工/URL Inspection）、web_vitals RUM、性能优化（字体/图片）、内容审计、运维/SEO 状态数据源（关联文档 §4.9） | SEO 页签、运维与安全页签、地域/热力图/漏斗增强、日聚合（达到阈值）、导出、审计 | 需要 SEO 与埋点都稳定；外部平台需账号/API 配置；运维/SEO 404 数据不能从匿名事件获得 |
+| **Phase 3** | SEO 运营后台、GSC 性能数据接入（可选；按 B14 不接）、web_vitals RUM、性能优化（字体/图片）、内容审计、运维/SEO 状态数据源（关联文档 §4.9；**已实现**） | SEO 页签、运维与安全页签（**已实现**）、地域/热力图/漏斗增强、日聚合（达到阈值）、导出、审计 | 需要 SEO 与埋点都稳定；外部平台需账号/API 配置；运维/SEO 404 数据不能从匿名事件获得；运维/安全数据源与页签已于 2026-12-31 接入，其余可选/外部项未做 |
 | **Phase 4（可选）** | 自动周报/提醒、崩溃/采集异常告警、更多自动内链建议 | 自动摘要报告、作者自助视图、操作审计可视化 | 不阻塞前三阶段 |
 
 ### 4.1 建议 PR 拆分（按依赖排序）

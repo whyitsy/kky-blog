@@ -270,6 +270,10 @@ try
             };
     });
 
+    // 请求指标（Phase 3）：按小时桶聚合状态码/耗时；记录失败不影响请求。
+    // 放在异常处理外层，才能拿到业务异常被映射后的最终状态码（400/403/404 等）。
+    app.UseMiddleware<RequestMetricsMiddleware>();
+
     app.UseMiddleware<ExceptionHandlingMiddleware>();
 
     // ---------------------------------------------------------------- 路由阶段失败的兜底（问题 1）
@@ -319,6 +323,9 @@ try
     app.UseMiddleware<CurrentUserResolutionMiddleware>();
 
     app.UseAuthorization();
+
+    // 管理操作审计（Phase 3）：认证用户的成功写请求记录动作与目标；不记录请求体/query。
+    app.UseMiddleware<AuditLogMiddleware>();
 
     app.MapControllers();
     app.MapGet("/", () => Results.Ok(new { name = "Blog API", status = "running" }));

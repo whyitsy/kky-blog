@@ -5,7 +5,8 @@
  *  - PV/UV/会话/有效阅读/读完/搜索点击率来自第一方匿名事件聚合；
  *  - 内容页签的 `historicalViewCount` / `historicalViewTotal` 是旧口径 Posts.ViewCount；
  *  - SEO 只含站内字段与 sitemap/robots/rss 状态，不含 Search Console/Bing/百度数据；
- *  - ops 的 Phase 3 项当前一律 false（待接入），不伪造 4xx/登录失败。
+ *  - ops 的 Phase 3 四项数据源（请求指标/安全事件/SSR 路由事件/操作审计）已接入，
+ *    来自独立表，不伪造数据；安全事件仅 Admin 可见，完整 IP 不缓存。
  */
 
 export interface AnalyticsRangeDto {
@@ -399,12 +400,6 @@ export interface SeoPostAuditDto {
   /** 仍为 fallback 占位形态（post-{12位hex}）的已发布文章数；不是「缺 slug」 */
   fallbackSlugCount: number
   fallbackSlug: SeoIssuePostDto[]
-  missingSeoTitleCount: number
-  missingSeoTitle: SeoIssuePostDto[]
-  missingMetaDescriptionCount: number
-  missingMetaDescription: SeoIssuePostDto[]
-  missingOgImageCount: number
-  missingOgImage: SeoIssuePostDto[]
 }
 
 export interface SeoSlugAuditDto {
@@ -448,6 +443,26 @@ export interface SeoLinksDto {
   rss: string
 }
 
+/** SSR 失败/重定向记录（301/404/410；不含 query/IP/UA） */
+export interface SeoRouteEventDto {
+  id: number
+  occurredAt: string
+  path: string
+  status: number
+  redirectTo: string | null
+  source: string
+  isBot: boolean | null
+}
+
+export interface SeoRouteEventsDto {
+  totalEvents: number
+  redirect301Count: number
+  notFound404Count: number
+  gone410Count: number
+  recentEvents: SeoRouteEventDto[]
+  retentionDays: number
+}
+
 export interface DashboardSeoDto {
   generatedAt: string
   links: SeoLinksDto
@@ -455,10 +470,11 @@ export interface DashboardSeoDto {
   posts: SeoPostAuditDto
   taxonomies: SeoSlugAuditDto
   sitemap: SitemapStatusDto
+  seoRouteEvents: SeoRouteEventsDto
   listLimit: number
 }
 
-/* ------------------------------------------------------------------ 运维与安全（Phase 3 占位） */
+/* ------------------------------------------------------------------ 运维与安全（Phase 3 已接入） */
 
 export interface PipelineHealthDto {
   totalEventCount: number
@@ -492,12 +508,92 @@ export interface OpsAuthorLinksDto {
   authorsWithoutAccount: number
 }
 
-export interface OpsNotAvailableDto {
+/** Phase 3 数据源接入状态（全部已接入时 phase = "Phase 3 已接入"） */
+export interface OpsSourcesDto {
   requestMetrics: boolean
   securityEvents: boolean
   seoRouteEvents: boolean
   auditLogs: boolean
   phase: string
+}
+
+/** 请求指标按站点时区自然日聚合的趋势点（4xx 不含 429） */
+export interface OpsRequestTrendDto {
+  date: string
+  requests: number
+  clientErrors: number
+  serverErrors: number
+  rateLimited: number
+}
+
+/** 请求指标按来源 + 规范化路由模板 + 方法聚合（source 为 webapi/ssr） */
+export interface OpsRequestRouteDto {
+  source: string
+  route: string
+  method: string
+  requests: number
+  clientErrors: number
+  serverErrors: number
+  rateLimited: number
+  averageDurationMs: number
+  maxDurationMs: number
+}
+
+/** 请求指标（WebApi 中间件 + SSR 上报；按小时桶聚合，4xx 不含 429） */
+export interface OpsRequestMetricsDto {
+  totalRequests: number
+  clientErrors: number
+  serverErrors: number
+  rateLimited: number
+  averageDurationMs: number
+  maxDurationMs: number
+  trend: OpsRequestTrendDto[]
+  topRoutes: OpsRequestRouteDto[]
+  slowRoutes: OpsRequestRouteDto[]
+  retentionDays: number
+}
+
+export interface OpsSecurityEventDto {
+  id: number
+  occurredAt: string
+  eventType: string
+  accountId: string | null
+  ipAddress: string | null
+  detail: string | null
+}
+
+export interface OpsSecurityIpDto {
+  ipAddress: string
+  eventCount: number
+  lastSeenAt: string
+  lastEventType: string | null
+}
+
+/** 安全事件（登录失败 / 限流）：AdminOnly、不缓存；完整 IP 仅在保留期内可见 */
+export interface OpsSecurityEventsDto {
+  totalEvents: number
+  loginFailedCount: number
+  rateLimitedCount: number
+  topIps: OpsSecurityIpDto[]
+  recentEvents: OpsSecurityEventDto[]
+  retentionDays: number
+}
+
+export interface OpsAuditLogDto {
+  id: number
+  occurredAt: string
+  actorUserId: string | null
+  actorEmail: string | null
+  action: string
+  targetType: string
+  targetId: string | null
+  summary: string
+}
+
+export interface OpsAuditLogsDto {
+  totalEvents: number
+  recentEvents: OpsAuditLogDto[]
+  retentionDays: number
 }
 
 export interface DashboardOpsDto {
@@ -510,5 +606,9 @@ export interface DashboardOpsDto {
   accounts: OpsAccountsDto
   externalLogins: OpsExternalLoginDto[]
   authorLinks: OpsAuthorLinksDto
-  notAvailable: OpsNotAvailableDto
+  requestMetrics: OpsRequestMetricsDto
+  securityEvents: OpsSecurityEventsDto
+  seoRouteEvents: SeoRouteEventsDto
+  auditLogs: OpsAuditLogsDto
+  sources: OpsSourcesDto
 }

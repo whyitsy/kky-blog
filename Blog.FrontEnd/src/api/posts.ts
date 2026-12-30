@@ -87,9 +87,6 @@ export function createPost(payload: PostPayload): Promise<PostDetailDto> {
     authorId: null,
     publish: payload.publish ?? true,
     slug: payload.slug?.trim() || null,
-    seoTitle: payload.seoTitle?.trim() || null,
-    metaDescription: payload.metaDescription?.trim() || null,
-    ogImage: payload.ogImage?.trim() || null,
   })
 }
 
@@ -107,11 +104,6 @@ export function updatePost(id: string, payload: PostPayload): Promise<PostDetail
     version: payload.version,
     // slug：空白表示保留原 slug（不自动改写已有地址）
     slug: payload.slug?.trim() || null,
-    // SEO 字段：undefined 不发送语义以保留原值；传空字符串才是清空。
-    // 这里显式区分 null（保留）与 ''（清空），避免旧调用把已有 SEO 清掉。
-    seoTitle: payload.seoTitle === undefined ? null : payload.seoTitle.trim(),
-    metaDescription: payload.metaDescription === undefined ? null : payload.metaDescription.trim(),
-    ogImage: payload.ogImage === undefined ? null : payload.ogImage.trim(),
   })
 }
 

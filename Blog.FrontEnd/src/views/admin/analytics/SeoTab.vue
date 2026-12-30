@@ -56,31 +56,10 @@ const postKpis = computed(() => {
       tone: 'default' as const,
     },
     {
-      key: 'seoTitle',
-      label: '缺 SEO 标题',
-      value: formatNumber(p.missingSeoTitleCount),
-      hint: 'SeoTitle 为空时前端回退文章标题；填写可优化搜索结果摘要。',
-      tone: tone(p.missingSeoTitleCount),
-    },
-    {
-      key: 'meta',
-      label: '缺 Meta 描述',
-      value: formatNumber(p.missingMetaDescriptionCount),
-      hint: 'MetaDescription 为空时回退摘要/正文；建议 80–160 字符。',
-      tone: tone(p.missingMetaDescriptionCount),
-    },
-    {
-      key: 'og',
-      label: '缺 OG 分享图',
-      value: formatNumber(p.missingOgImageCount),
-      hint: 'OgImage 为空时回退封面/站点默认图。',
-      tone: tone(p.missingOgImageCount),
-    },
-    {
       key: 'slug',
       label: '占位 slug 待回填',
       value: formatNumber(p.fallbackSlugCount),
-      hint: '统计 slug 仍为迁移/自动生成的占位形态（如 post-0123456789ab，可带 -2 等后缀）的已发布文章；这与「缺 SEO 标题」（SeoTitle 字段）是不同指标。占位 slug 可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
+      hint: '统计 slug 仍为迁移/自动生成的占位形态（如 post-0123456789ab，可带 -2 等后缀）的已发布文章。占位 slug 可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
       tone: tone(p.fallbackSlugCount),
     },
   ]
@@ -91,35 +70,11 @@ const missingSections = computed(() => {
   if (!p) return []
   return [
     {
-      key: 'seoTitle',
-      title: '缺 SEO 标题的文章',
-      count: p.missingSeoTitleCount,
-      rows: p.missingSeoTitle,
-      hint: 'SEO 标题为空时文章页回退使用文章标题。',
-      emptyText: '没有缺失，已全部填写',
-    },
-    {
-      key: 'meta',
-      title: '缺 Meta 描述的文章',
-      count: p.missingMetaDescriptionCount,
-      rows: p.missingMetaDescription,
-      hint: 'Meta 描述为空时文章页回退使用摘要/正文。',
-      emptyText: '没有缺失，已全部填写',
-    },
-    {
-      key: 'og',
-      title: '缺 OG 分享图（或封面）的文章',
-      count: p.missingOgImageCount,
-      rows: p.missingOgImage,
-      hint: 'OgImage 为空时分享卡片回退封面或站点默认分享图。',
-      emptyText: '没有缺失，已全部填写',
-    },
-    {
       key: 'slug',
       title: '仍为占位 slug 的文章',
       count: p.fallbackSlugCount,
       rows: p.fallbackSlug,
-      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在「网站配置」页用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。与「缺 SEO 标题」是不同指标。',
+      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在「网站配置」页用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。',
       emptyText: '没有占位 slug，全部已回填',
     },
   ]
@@ -241,6 +196,36 @@ const sitemapParts = computed(() => {
     { label: '文章', value: s.postUrlCount },
   ]
 })
+
+const seoRouteEvents = computed(() => data.value?.seoRouteEvents)
+const seoRouteStats = computed(() => {
+  const e = seoRouteEvents.value
+  if (!e) return []
+  return [
+    { label: '301 重定向', value: e.redirect301Count },
+    { label: '404 未找到', value: e.notFound404Count },
+    { label: '410 已下线', value: e.gone410Count },
+    { label: '事件总数', value: e.totalEvents },
+  ]
+})
+const seoRouteRows = computed(
+  () =>
+    (seoRouteEvents.value?.recentEvents ?? []).map((e) => ({
+      id: e.id,
+      occurredAt: fmtDate(e.occurredAt),
+      path: e.path,
+      status: e.status,
+      redirectTo: e.redirectTo ?? '—',
+      isBot: e.isBot,
+    })) as Record<string, unknown>[],
+)
+const seoRouteColumns = [
+  { key: 'occurredAt', label: '时间（本地时区）' },
+  { key: 'path', label: '路径', mono: true },
+  { key: 'status', label: '状态', align: 'center' as const },
+  { key: 'redirectTo', label: '跳转目标', mono: true },
+  { key: 'isBot', label: '机器人' },
+]
 </script>
 
 <template>
@@ -252,7 +237,7 @@ const sitemapParts = computed(() => {
 
     <div v-else-if="loading && !data" class="skeleton-wrap" aria-hidden="true">
       <div class="skeleton-kpi-row">
-        <span v-for="n in 5" :key="n" class="skeleton-kpi shimmer" />
+        <span v-for="n in 2" :key="n" class="skeleton-kpi shimmer" />
       </div>
       <span class="skeleton-block shimmer" />
     </div>
@@ -264,7 +249,7 @@ const sitemapParts = computed(() => {
       </div>
 
       <div class="banner banner-info seo-scope-note" role="note">
-        <strong>站内 SEO 数据</strong>：只统计本站文章/分类/标签/专栏的 SEO 字段与 sitemap/robots/rss 状态。
+        <strong>站内 SEO 数据</strong>：只统计本站文章占位 slug、分类/标签/专栏 slug、站点 SEO 配置状态、sitemap/robots/rss 状态与 SSR 路由事件（301/404/410）。
         按裁定 B14，<strong>未接入 Search Console / Bing / 百度的自动数据</strong>，本页不展示展示量、点击、CTR 或排名，也没有 GSC 图表。
       </div>
 
@@ -350,6 +335,37 @@ const sitemapParts = computed(() => {
         </section>
       </div>
 
+      <section class="panel" aria-labelledby="seo-route-events-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="seo-route-events-title" class="panel-title">
+              SSR 路由事件（301 / 404 / 410）
+              <span class="badge badge-pill badge-brand">
+                {{ formatNumber(data.seoRouteEvents.totalEvents) }} 条
+              </span>
+            </h2>
+            <p class="panel-hint">
+              来自 SeoRouteEvents 独立表（SSR 上报）；只记录状态、路径与跳转目标，不含 query/IP/UA；保留期
+              {{ formatNumber(data.seoRouteEvents.retentionDays) }} 天。计数为保留期内全量，最近事件按发生时间倒序展示最近
+              {{ data.seoRouteEvents.recentEvents.length }} 条，时间按浏览器本地时区（{{ localZone }}）展示。
+            </p>
+          </div>
+        </div>
+        <div class="parts-grid seo-route-stats">
+          <div v-for="part in seoRouteStats" :key="part.label" class="part-item">
+            <span class="part-label">{{ part.label }}</span>
+            <span class="part-value">{{ formatNumber(part.value) }}</span>
+          </div>
+        </div>
+        <DataTable
+          :columns="seoRouteColumns"
+          :rows="seoRouteRows"
+          row-key="id"
+          empty-text="保留期内暂无 301 / 404 / 410 路由事件"
+          max-height="360px"
+        />
+      </section>
+
       <div class="kpi-grid">
         <KpiCard
           v-for="card in postKpis"
@@ -361,7 +377,7 @@ const sitemapParts = computed(() => {
         />
       </div>
 
-      <div class="analytics-grid two-cols">
+      <div class="analytics-grid">
         <section
           v-for="section in missingSections"
           :key="section.key"
@@ -435,7 +451,7 @@ const sitemapParts = computed(() => {
       </section>
 
       <p class="analytics-note">
-        说明：本页只读站内 SEO 字段与公开 sitemap 统计；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
+        说明：本页只读站内 slug 统计、站点 SEO 配置状态与公开 sitemap 统计；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
       </p>
     </template>
   </div>
@@ -580,6 +596,9 @@ const sitemapParts = computed(() => {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
   gap: var(--space-2);
+}
+.seo-route-stats {
+  margin-bottom: var(--space-3);
 }
 .part-item {
   display: flex;

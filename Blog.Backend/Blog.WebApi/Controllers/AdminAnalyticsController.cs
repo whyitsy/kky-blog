@@ -100,8 +100,8 @@ namespace Blog.WebApi.Controllers
         }
 
         /// <summary>
-        /// 站内 SEO 状态：已发布文章缺 SeoTitle/MetaDescription/OgImage/slug 的计数与列表、
-        /// 分类/标签/专栏 slug 检查、站点 SEO 配置是否齐全、sitemap 统计与 robots/rss 链接。
+        /// 站内 SEO 状态：已发布文章占位 slug 计数与列表、分类/标签/专栏 slug 检查、
+        /// 站点 SEO 配置是否齐全、sitemap 统计与 robots/rss 链接、SSR 404/301/410 路由事件。
         /// 不接入 Search Console/Bing/百度自动数据（裁定 B14）。
         /// </summary>
         [HttpGet("seo")]
@@ -112,9 +112,10 @@ namespace Blog.WebApi.Controllers
         }
 
         /// <summary>
-        /// 运维与安全页签的现有数据：采集管道健康（事件总量/最早最晚时间/区间事件数/机器人占比）、
-        /// 账号/作者/第三方绑定概览，以及 Phase 3 待接入项（当前一律 false）。
-        /// 不新增 RequestMetrics/SecurityEvents/SeoRouteEvents/AuditLogs 表，不伪造 4xx/登录失败数据。
+        /// 运维与安全页签：采集管道健康、账号/作者/第三方绑定概览，以及 Phase 3 已接入的
+        /// 请求指标（RequestMetrics）、安全事件（SecurityEvents）、SSR 路由事件（SeoRouteEvents，
+        /// 本接口按所选区间统计）、操作审计（AuditLogs）。
+        /// 不缓存（安全事件含保留期内完整 IP，仅 AdminOnly 可查）；不伪造数据。
         /// </summary>
         [HttpGet("ops")]
         public async Task<ApiResponse<DashboardOpsDto>> GetOps(

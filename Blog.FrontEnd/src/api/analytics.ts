@@ -92,7 +92,7 @@ export function getAnalyticsSeo(signal?: AbortSignal): Promise<DashboardSeoDto> 
   return getWithSignal<DashboardSeoDto>(`${base}/seo`, undefined, signal)
 }
 
-/** 运维与安全：现有采集管道 + 账号概览 + Phase 3 待接入占位 */
+/** 运维与安全：现有采集管道 + 账号概览 + Phase 3 请求指标/安全事件/SSR 路由事件/操作审计 */
 export function getAnalyticsOps(params: AnalyticsRangeParams = {}): Promise<DashboardOpsDto> {
   return getWithSignal<DashboardOpsDto>(
     `${base}/ops`,

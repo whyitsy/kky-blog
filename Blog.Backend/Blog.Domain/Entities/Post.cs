@@ -20,15 +20,6 @@ public class Post : BaseEntity
 
     public string CoverImage { get; private set; } = string.Empty;
 
-    /// <summary>SEO 标题（可空；为空时前端回退文章标题），数据库上限 200</summary>
-    public string? SeoTitle { get; private set; }
-
-    /// <summary>Meta 描述（可空；为空时前端回退摘要/正文），数据库上限 300</summary>
-    public string? MetaDescription { get; private set; }
-
-    /// <summary>分享图（可空；本站媒体地址，复用 MediaPath 白名单校验）</summary>
-    public string? OgImage { get; private set; }
-
     /// <summary>
     /// 署名作者。可空。⚠️ Author 是**软删除**（UPDATE IsDeleted，不是 DELETE），
     /// 因此数据库层的 ON DELETE SET NULL 不会触发，本列仍指向那条已软删的作者；
@@ -60,8 +51,7 @@ public class Post : BaseEntity
     private Post() { } // EF Core 需要一个无参构造函数
 
     public Post(string title, string content, string? summary, Guid? authorId, Guid? categoryId,
-        string coverImage, Guid? createdByUserId = null, bool publishNow = false,
-        string? seoTitle = null, string? metaDescription = null, string? ogImage = null)
+        string coverImage, Guid? createdByUserId = null, bool publishNow = false)
     {
         // 应用层在构造后立刻据此生成确定性 fallback slug（post-{Id前12位hex}），
         // 因此 Id 必须在构造时就确定，而不是等 EF 在 Add 时生成。
@@ -73,9 +63,6 @@ public class Post : BaseEntity
         CoverImage = coverImage;
         CreatedByUserId = createdByUserId;
         CreatedAt = DateTimeOffset.UtcNow;
-        SeoTitle = NormalizeOptional(seoTitle);
-        MetaDescription = NormalizeOptional(metaDescription);
-        OgImage = NormalizeOptional(ogImage);
 
         // 摘要：作者填了就用作者的，没填才自动截取
         Summary = string.IsNullOrWhiteSpace(summary) ? BuildAutoSummary(content) : summary.Trim();
@@ -90,16 +77,13 @@ public class Post : BaseEntity
     /// 非空则使用传入值 —— 因此作者显式填写的摘要不会被后续更新覆盖。
     /// </summary>
     public void Update(string title, string content, string? summary, Guid? categoryId, string coverImage,
-        string slug, string? seoTitle, string? metaDescription, string? ogImage)
+        string slug)
     {
         Title = title;
         Content = content;
         CategoryId = categoryId;
         CoverImage = coverImage;
         Slug = slug;
-        SeoTitle = NormalizeOptional(seoTitle);
-        MetaDescription = NormalizeOptional(metaDescription);
-        OgImage = NormalizeOptional(ogImage);
         UpdatedAt = DateTimeOffset.UtcNow;
 
         Summary = string.IsNullOrWhiteSpace(summary) ? BuildAutoSummary(content) : summary.Trim();
@@ -128,8 +112,5 @@ public class Post : BaseEntity
     {
         Slug = slug;
     }
-
-    private static string? NormalizeOptional(string? value) =>
-        string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 
 }

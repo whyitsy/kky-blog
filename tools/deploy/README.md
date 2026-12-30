@@ -1,7 +1,10 @@
 # 部署 · `tools/deploy/deploy.sh`
 
-> 最后核对：2026-12-30。v0.7.0（commit `036dba5`）已发布并部署；CI 自动部署保持默认超时
+> 最后核对：2026-12-31。v0.7.0（commit `036dba5`）已发布并部署；CI 自动部署保持默认超时
 > （deploy 作业 `timeout-minutes: 15`、`appleboy/ssh-action` 默认 `command_timeout: 10m`），见 §3.1。
+> 2026-12-31 本地改动（尚未发布）：移除文章级 SEO 字段并接入 Phase 3 运维/安全数据源；四表随应用启动迁移自动创建，
+> 无需新表初始化；无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR → WebApi 内部上报；
+> `/api/internal/` 仅容器内网可达（Nginx 公网返回 404）。详见 [../../docs/阶段二交付说明.md](../../docs/阶段二交付说明.md) §14。
 
 一个入口，五个命令。本地 `build`，服务器 `init` / `update` / `https` / `status`。
 
@@ -121,6 +124,8 @@ bash tools/deploy/deploy.sh update <完整 sha> --check
 失败时 `.env` 不会写入半成品镜像变量 —— 脚本先拉取成功，再改 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE`；
 缺失的分析/SSR 令牌会在拉取前补齐并保留。
 
+应用启动时自动执行 EF 迁移：Phase 3 四表（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）随迁移自动创建，**无需新表初始化或额外部署步骤**；同时删除文章级 SEO 列（`Posts.SeoTitle`/`MetaDescription`/`OgImage`）。无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于 SSR 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`），Nginx 公网对 `/api/internal/` 一律返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。
+
 ### 3.1 大镜像/慢网络：自动部署的 10 分钟拉取上限
 
 CI 的自动部署**使用 GitHub/Action 默认超时，不额外延长**：
@@ -185,6 +190,7 @@ bash tools/deploy/deploy.sh update <上一个 sha>
 
 ⚠️ **只回滚应用，不回滚数据库结构。** 应用启动时会自动跑 EF 迁移，而旧镜像不会把表结构改回去。
 本项目**没有备份功能**（个人项目，刻意不做）：表结构变更只能自己想清楚再上，出问题手工处理。
+Phase 3 四表与文章级 SEO 列移除同样只向前迁移；四表由启动迁移自动创建，无需人工建表。
 
 用本地打包路径部署的，还可以用时间戳 tag 回滚（三个镜像一起回滚，保持版本兼容）：
 
@@ -243,6 +249,8 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | 公开页 502 / SSR 不可用 | Nginx 对 SSR 上游失败**不回落 SPA**（避免 200 空壳），直接返回 502；`deploy.sh status` 看 `/ssr` 一行（容器内 `docker compose exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>r.text()).then(console.log)"`）；`docker compose logs ssr` 看渲染/上游 API 错误 |
 | SSR 启动失败 `SITE_PUBLIC_BASE_URL 未配置或非法` | 生产要求 `.env` 的 `SITE_PUBLIC_BASE_URL=https://www.kkynet.site`（不得 localhost/http）；本地整栈默认开发模式允许 `http://localhost:8080` |
 | SSR 上游 API 限流 / 429 | `SSR_INTERNAL_TOKEN` 同时注入 SSR 与 WebApi（`Ssr__InternalToken`）：SSR 请求带 `X-SSR-Internal-Token`，公开只读 GET/HEAD 免除按 IP 限流；`.env` 由 `deploy.sh init/update` 自动生成。若 429 仍出现，检查两侧 token 是否同值、WebApi 是否已重启到新版本 |
+| 公网能访问 `/api/internal/*` | Nginx 必须保留 `location ^~ /api/internal/ { return 404; }`；内部上报只允许容器内网直连 `webapi:8080`，不要放行公网 |
+| 运维与安全页签无请求指标 / SSR 路由事件 | 检查 `SSR_INTERNAL_TOKEN` 两侧同值、SSR 是否带 `X-SSR-Internal-Token` 上报（`http://webapi:8080/api/internal/...`）；四表由应用启动迁移自动创建，无需手工建表；`ops` 接口按设计不缓存 |
 | `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE` 三行；`update` 会按 `IMAGE_PREFIX` + sha 自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
 | 更新"成功"了但功能没变 | compose 可能因"配置没变"没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |

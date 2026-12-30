@@ -8,11 +8,9 @@ import {
   homePagePath,
   isOwnedMediaPath,
   isValidSlug,
-  metaDescriptionHint,
   normalizeSlug,
   postListPath,
   postPath,
-  seoTitleHint,
   siteDescriptionHint,
   slugInputError,
   tagPath,
@@ -95,30 +93,6 @@ test('buildPath 跳过空值并编码 query', () => {
   assert.equal(buildPath('/posts', { keyword: 'hello world', page: undefined }), '/posts?keyword=hello+world')
   assert.equal(buildPath('/posts', {}), '/posts')
   assert.equal(buildPath('/posts', { page: 0 }), '/posts?page=0')
-})
-
-test('SEO 标题长度提示：硬上限 200，软建议 60', () => {
-  assert.equal(seoTitleHint('').invalid, false)
-  assert.match(seoTitleHint('').text, /回退/)
-
-  assert.equal(seoTitleHint('x'.repeat(60)).warning, false)
-  assert.equal(seoTitleHint('x'.repeat(61)).warning, true)
-  assert.equal(seoTitleHint('x'.repeat(61)).invalid, false)
-  assert.equal(seoTitleHint('x'.repeat(200)).invalid, false)
-  assert.equal(seoTitleHint('x'.repeat(201)).invalid, true)
-  // 前后空白不计入长度
-  assert.equal(seoTitleHint(`  ${'x'.repeat(60)}  `).warning, false)
-})
-
-test('Meta 描述长度提示：硬上限 300，软建议 80–160', () => {
-  assert.equal(metaDescriptionHint('').invalid, false)
-  assert.equal(metaDescriptionHint('x'.repeat(80)).warning, false)
-  assert.equal(metaDescriptionHint('x'.repeat(160)).warning, false)
-  assert.equal(metaDescriptionHint('x'.repeat(79)).warning, true)
-  assert.equal(metaDescriptionHint('x'.repeat(79)).invalid, false)
-  assert.equal(metaDescriptionHint('x'.repeat(161)).warning, true)
-  assert.equal(metaDescriptionHint('x'.repeat(300)).invalid, false)
-  assert.equal(metaDescriptionHint('x'.repeat(301)).invalid, true)
 })
 
 test('站点描述长度提示：硬上限 300，软建议 80–160', () => {

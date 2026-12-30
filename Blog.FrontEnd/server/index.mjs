@@ -104,6 +104,236 @@ try {
 process.env.SSR_API_BASE = SSR_API_BASE.replace(/\/+$/, '')
 process.env.SSR_API_TIMEOUT_MS = String(API_TIMEOUT_MS)
 
+// ---------------------------------------------------------------- 内部观测上报
+// 仅当 SSR_INTERNAL_TOKEN 非空时启用：批量异步上报 RequestMetrics / SeoRouteEvents
+// （POST {SSR_API_BASE}/api/internal/...）。上报失败只做节流 warn 或忽略，绝不影响页面响应；
+// 不记录 query/原始 slug、不记录 /healthz 与 /api/internal。
+const SSR_INTERNAL_TOKEN = (process.env.SSR_INTERNAL_TOKEN ?? '').trim()
+const OBSERVABILITY_ENABLED = SSR_INTERNAL_TOKEN.length > 0
+const REQUEST_METRICS_URL = `${process.env.SSR_API_BASE}/api/internal/request-metrics`
+const SEO_ROUTE_EVENTS_URL = `${process.env.SSR_API_BASE}/api/internal/seo-route-events`
+const REPORT_FLUSH_INTERVAL_MS = 4_000
+const REPORT_FLUSH_THRESHOLD = 50
+const REPORT_BATCH_SIZE = 100
+const REPORT_TIMEOUT_MS = 2_000
+const REPORT_WARN_INTERVAL_MS = 60_000
+const REPORT_SHUTDOWN_BUDGET_MS = 2_000
+const BOT_UA_RE = /bot|spider|crawl|slurp|bingpreview|facebookexternalhit|headlesschrome|lighthouse/i
+const STATIC_PAGE_ROUTES = new Set(['/', '/posts', '/archive', '/privacy', '/categories', '/tags', '/collections'])
+const DETAIL_PAGE_ROUTES = [
+  [/^\/post\/[^/]+$/, '/post/{id}'],
+  [/^\/categories\/[^/]+$/, '/categories/{id}'],
+  [/^\/tags\/[^/]+$/, '/tags/{id}'],
+  [/^\/collections\/[^/]+$/, '/collections/{id}'],
+]
+
+const pendingMetrics = []
+const pendingSeoEvents = []
+let reportTimer = null
+let reportFlushPromise = null
+let lastReportWarnAt = 0
+let shuttingDown = false
+
+function isObservabilityPathExcluded(pathname) {
+  return pathname === '/healthz' || pathname === '/api/internal' || pathname.startsWith('/api/internal/')
+}
+
+function currentBucketStartIso(nowMs) {
+  return new Date(Math.floor(nowMs / 3_600_000) * 3_600_000).toISOString()
+}
+
+function canonicalizePathForRoute(pathname) {
+  let path = pathname
+  if (path.length > 1) path = path.replace(/\/+$/, '') || '/'
+  path = path.replace(/%[0-9A-Fa-f]{2}|[A-Z]/g, (part) => (part.startsWith('%') ? part : part.toLowerCase()))
+  if (path === '/index.html') return '/'
+  return path
+}
+
+/** 规范化页面分组（不含 query/原始 slug 或 id），用于 RequestMetrics.Route */
+function normalizePageRoute(pathname) {
+  const path = canonicalizePathForRoute(pathname)
+  if (STATIC_PAGE_ROUTES.has(path)) return path
+  for (const [pattern, route] of DETAIL_PAGE_ROUTES) {
+    if (pattern.test(path)) return route
+  }
+  if (path.startsWith('/assets/')) return '/assets'
+  return '/error'
+}
+
+function isBotUserAgent(userAgent) {
+  return typeof userAgent === 'string' && BOT_UA_RE.test(userAgent)
+}
+
+function readHeaderValue(value) {
+  if (typeof value === 'string') return value
+  if (Array.isArray(value) && typeof value[0] === 'string') return value[0]
+  return ''
+}
+
+function warnReportFailure(label, error) {
+  const now = Date.now()
+  if (now - lastReportWarnAt < REPORT_WARN_INTERVAL_MS) return
+  lastReportWarnAt = now
+  let reason = '网络异常'
+  if (error && error.name === 'TimeoutError') reason = '超时'
+  else if (error instanceof Error && error.message) reason = error.message
+  console.warn(`[ssr] 内部上报失败（已忽略）：${label}：${reason}`)
+}
+
+async function postReport(url, items, label) {
+  if (!OBSERVABILITY_ENABLED || items.length === 0) return
+  try {
+    const response = await fetch(url, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        'X-SSR-Internal-Token': SSR_INTERNAL_TOKEN,
+      },
+      body: JSON.stringify({ items }),
+      signal: AbortSignal.timeout(REPORT_TIMEOUT_MS),
+    })
+    // 读完响应体避免遗留未消费的流；非 2xx 也只做节流 warn
+    await response.arrayBuffer().catch(() => {})
+    if (!response.ok) warnReportFailure(label, new Error(`HTTP ${response.status}`))
+  } catch (error) {
+    warnReportFailure(label, error)
+  }
+}
+
+function clearReportTimer() {
+  if (reportTimer) {
+    clearTimeout(reportTimer)
+    reportTimer = null
+  }
+}
+
+function scheduleReportFlush() {
+  if (!OBSERVABILITY_ENABLED || shuttingDown || reportTimer) return
+  reportTimer = setTimeout(() => {
+    reportTimer = null
+    void flushReports()
+  }, REPORT_FLUSH_INTERVAL_MS)
+  // smoke 测试 / 退出场景：定时器不单独撑住事件循环
+  if (typeof reportTimer.unref === 'function') reportTimer.unref()
+}
+
+function flushReports() {
+  if (!OBSERVABILITY_ENABLED) return Promise.resolve()
+  if (reportFlushPromise) return reportFlushPromise
+  if (pendingMetrics.length === 0 && pendingSeoEvents.length === 0) return Promise.resolve()
+  clearReportTimer()
+  const metricItems = pendingMetrics.splice(0, REPORT_BATCH_SIZE)
+  const seoItems = pendingSeoEvents.splice(0, REPORT_BATCH_SIZE)
+  reportFlushPromise = Promise.all([
+    postReport(REQUEST_METRICS_URL, metricItems, '请求指标'),
+    postReport(SEO_ROUTE_EVENTS_URL, seoItems, 'SEO 路由事件'),
+  ])
+    .catch(() => {})
+    .finally(() => {
+      reportFlushPromise = null
+      if (!shuttingDown && (pendingMetrics.length > 0 || pendingSeoEvents.length > 0)) {
+        scheduleReportFlush()
+      }
+    })
+  return reportFlushPromise
+}
+
+function enqueueObservations(metric, seoEvent) {
+  if (!OBSERVABILITY_ENABLED) return
+  if (metric) pendingMetrics.push(metric)
+  if (seoEvent) pendingSeoEvents.push(seoEvent)
+  if (pendingMetrics.length + pendingSeoEvents.length >= REPORT_FLUSH_THRESHOLD) {
+    void flushReports()
+  } else {
+    scheduleReportFlush()
+  }
+}
+
+/**
+ * 记录一次 SSR 请求：响应完成（或客户端中断）时产生一条 RequestMetrics；
+ * 301/404/410 额外产生一条 SeoRouteEvents（path 去 query/fragment，redirectTo 取 Location）。
+ */
+function observeRequest(req, res, method, pathname) {
+  if (!OBSERVABILITY_ENABLED) return
+  const startedAtNs = process.hrtime.bigint()
+  const userAgent = readHeaderValue(req.headers['user-agent'])
+  const route = normalizePageRoute(pathname)
+  let recorded = false
+  let redirectLocation = null
+
+  // finish 时响应头已可读不到（getHeader 返回 undefined）：在 writeHead 时捕获 Location
+  const originalWriteHead = res.writeHead
+  res.writeHead = function (...args) {
+    for (const arg of args) {
+      if (!arg || typeof arg !== 'object') continue
+      const entries = arg instanceof Map ? arg.entries() : Object.entries(arg)
+      for (const [key, value] of entries) {
+        if (String(key).toLowerCase() === 'location') redirectLocation = readHeaderValue(value)
+      }
+    }
+    if (redirectLocation == null) {
+      const existing = res.getHeader('location')
+      if (existing != null) redirectLocation = readHeaderValue(existing)
+    }
+    return originalWriteHead.apply(this, args)
+  }
+
+  const finalize = (aborted) => {
+    if (recorded) return
+    recorded = true
+    const nowMs = Date.now()
+    const durationMs = Math.max(0, Math.round(Number(process.hrtime.bigint() - startedAtNs) / 1e6))
+    const status = aborted ? 499 : res.statusCode || 500
+    const isSeoEvent = !aborted && (status === 301 || status === 404 || status === 410)
+    enqueueObservations(
+      {
+        bucketStart: currentBucketStartIso(nowMs),
+        route,
+        method,
+        status,
+        count: 1,
+        totalDurationMs: durationMs,
+        maxDurationMs: durationMs,
+      },
+      isSeoEvent
+        ? {
+            occurredAt: new Date(nowMs).toISOString(),
+            path: pathname,
+            status,
+            redirectTo: status === 301 ? redirectLocation || null : null,
+            isBot: isBotUserAgent(userAgent),
+          }
+        : null,
+    )
+  }
+
+  res.once('finish', () => finalize(false))
+  res.once('close', () => {
+    if (!res.writableFinished) finalize(true)
+  })
+}
+
+async function flushReportsBeforeExit() {
+  if (!OBSERVABILITY_ENABLED) return
+  const deadline = Date.now() + REPORT_SHUTDOWN_BUDGET_MS
+  try {
+    while (Date.now() < deadline && (reportFlushPromise || pendingMetrics.length > 0 || pendingSeoEvents.length > 0)) {
+      if (reportFlushPromise) {
+        await Promise.race([
+          reportFlushPromise,
+          new Promise((resolve) => setTimeout(resolve, Math.max(1, deadline - Date.now()))),
+        ])
+      } else {
+        await flushReports()
+      }
+    }
+  } catch {
+    /* 退出前上报失败忽略 */
+  }
+  clearReportTimer()
+}
+
 if (!existsSync(TEMPLATE_PATH)) fail(`缺少客户端模板：${TEMPLATE_PATH}（先执行 npm run build:ssr）`)
 if (!existsSync(SERVER_ENTRY)) fail(`缺少 SSR 入口：${SERVER_ENTRY}（先执行 npm run build:ssr）`)
 
@@ -321,11 +551,14 @@ const server = http.createServer(async (req, res) => {
   try {
     url = new URL(req.url || '/', 'http://ssr.internal')
   } catch {
+    const rawPath = (req.url || '/').split(/[?#]/, 1)[0] || '/'
+    observeRequest(req, res, method, rawPath.startsWith('/') ? rawPath : '/error')
     sendErrorPage(res, 404, method)
     return
   }
   const pathname = url.pathname
   const search = url.search
+  if (!isObservabilityPathExcluded(pathname)) observeRequest(req, res, method, pathname)
 
   // /healthz 仅内部健康检查（不对外经 Nginx 公开）
   if (pathname === '/healthz') {
@@ -447,8 +680,13 @@ server.listen(PORT, HOST, () => {
 })
 
 function shutdown(signal) {
+  if (shuttingDown) return
+  shuttingDown = true
+  clearReportTimer()
   console.log(`[ssr] 收到 ${signal}，停止接收新请求…`)
-  server.close(() => process.exit(0))
+  server.close(() => {
+    void flushReportsBeforeExit().finally(() => process.exit(0))
+  })
   setTimeout(() => process.exit(0), 8000).unref()
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'))

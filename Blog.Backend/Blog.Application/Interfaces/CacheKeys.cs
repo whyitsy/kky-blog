@@ -124,7 +124,7 @@ namespace Blog.Application.Interfaces
         public static string AnalyticsSeo(string baseUrl) =>
             $"{AnalyticsPrefix}seo:v{Version}:{Hash(baseUrl)}";
 
-        /// <summary>运维与安全页签的现有数据汇总（不含任何 Phase 3 新表）</summary>
+        /// <summary>保留的历史 key 生成器；当前 ops 接口因安全事件含完整 IP 不缓存，不再使用该键。</summary>
         public static string AnalyticsOps(DateOnly from, DateOnly to, string timezone) =>
             $"{AnalyticsPrefix}ops:v{Version}:{Date(from)}:{Date(to)}:{timezone}";
 

@@ -59,12 +59,6 @@ export interface PostDetailDto {
   content: string
   summary: string
   coverImage: string
-  /** SEO 标题（可空，缺省回退为文章标题） */
-  seoTitle: string | null
-  /** Meta 描述（可空，缺省回退摘要/正文纯文本） */
-  metaDescription: string | null
-  /** OG 分享图（可空，仅本站媒体地址，缺省回退封面/站点默认图） */
-  ogImage: string | null
   categoryId: string | null
   categoryName: string | null
   /** 所属分类的 slug；无分类或尚未回填时为 null */
@@ -258,12 +252,6 @@ export interface PostPayload {
    * 显式填写须符合 `^[a-z0-9]+(?:-[a-z0-9]+)*$` 且不超过 200 字符。
    */
   slug?: string
-  /** SEO 标题（可选；更新时传空字符串表示清空，传 undefined 表示保留原值） */
-  seoTitle?: string
-  /** Meta 描述（可选；更新时传空字符串表示清空，传 undefined 表示保留原值） */
-  metaDescription?: string
-  /** OG 图（可选；仅本站媒体地址；更新时传空字符串表示清空，传 undefined 表示保留原值） */
-  ogImage?: string
 }
 
 /** 分类/标签创建与更新请求体（slug 可选：留空由后端生成 / 更新时保留原值） */

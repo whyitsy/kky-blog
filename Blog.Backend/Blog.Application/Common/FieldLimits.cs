@@ -42,15 +42,6 @@ namespace Blog.Application.Common
         /// <summary>Posts.Slug（varchar 200）</summary>
         public const int PostSlug = SlugMaxLength;
 
-        /// <summary>Posts.SeoTitle（varchar 200）</summary>
-        public const int PostSeoTitle = 200;
-
-        /// <summary>Posts.MetaDescription（varchar 300）</summary>
-        public const int PostMetaDescription = 300;
-
-        /// <summary>Posts.OgImage（varchar 500）。实际写入还受 MediaPath.MaxLength（200）约束</summary>
-        public const int PostOgImage = 500;
-
         // ---------------- Collection ----------------
         /// <summary>Collections.Title（varchar 200）</summary>
         public const int CollectionTitle = 200;

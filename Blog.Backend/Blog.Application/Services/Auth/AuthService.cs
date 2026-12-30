@@ -15,6 +15,8 @@ namespace Blog.Application.Services.Auth
         private readonly ICurrentUser _currentUser;
         private readonly ICurrentUserCache _currentUserCache;
         private readonly IUnitOfWork _uow;
+        private readonly IClientInfo _clientInfo;
+        private readonly ISecurityEventRecorder _securityEvents;
 
         public AuthService(
             IUserRepository users,
@@ -23,7 +25,9 @@ namespace Blog.Application.Services.Auth
             ITokenService tokenService,
             ICurrentUser currentUser,
             ICurrentUserCache currentUserCache,
-            IUnitOfWork uow)
+            IUnitOfWork uow,
+            IClientInfo clientInfo,
+            ISecurityEventRecorder securityEvents)
         {
             _users = users;
             _authors = authors;
@@ -32,6 +36,8 @@ namespace Blog.Application.Services.Auth
             _currentUser = currentUser;
             _currentUserCache = currentUserCache;
             _uow = uow;
+            _clientInfo = clientInfo;
+            _securityEvents = securityEvents;
         }
 
         public async Task<LoginResponse> LoginAsync(LoginRequest request, CancellationToken cancellationToken = default)
@@ -44,10 +50,18 @@ namespace Blog.Application.Services.Auth
             // 统一失败提示：不区分「账号不存在」「密码错误」，防账号枚举。
             // 注意：即使 user 为 null 也走一次哈希校验的等价开销是可选的加固，这里为简洁直接返回。
             if (user is null || !_passwordHasher.Verify(request.Password, user.PasswordHash))
+            {
+                await _securityEvents.RecordAsync(
+                    SecurityEventTypes.LoginFailed, user?.Id, _clientInfo.IpAddress, "invalid_credentials", cancellationToken);
                 throw new BusinessException("邮箱或密码错误", ErrorCodes.Unauthorized);
+            }
 
             if (!user.IsActive)
+            {
+                await _securityEvents.RecordAsync(
+                    SecurityEventTypes.LoginFailed, user.Id, _clientInfo.IpAddress, "inactive", cancellationToken);
                 throw new BusinessException("账号已被停用，请联系管理员", ErrorCodes.Unauthorized);
+            }
 
             // 迭代次数提升后，登录成功时静默升级哈希参数
             if (_passwordHasher.NeedsRehash(user.PasswordHash))

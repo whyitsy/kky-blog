@@ -15,8 +15,8 @@ namespace Blog.Tests.Integration;
 
 /// <summary>
 /// 后台数据看板新增接口（content / seo / ops）集成测试：
-/// AdminOnly 权限矩阵、参数校验、内容存量/发布节奏/异常列表聚合、站内 SEO 完整度与 sitemap 统计、
-/// 运维占位的管道健康与“不伪造 Phase 3 数据”。
+/// AdminOnly 权限矩阵、参数校验、内容存量/发布节奏/异常列表聚合、站内 SEO 占位 slug 与 sitemap 统计、
+/// 运维管道健康与 Phase 3 真实数据源（请求指标 / 安全事件 / 路由事件 / 审计日志）。
 /// 测试库被整个集合共享：凡全局计数都使用「播种前基线 + 增量」断言；自有种子用唯一标题/Id 定位。
 /// </summary>
 [Collection(BlogApiCollection.Name)]
@@ -339,7 +339,7 @@ public sealed class DashboardAdminTests
     // ------------------------------------------------------------------ 站内 SEO
 
     [Fact]
-    public async Task Seo_完整度缺失列表_站点配置_sitemap统计与链接_无GSC()
+    public async Task Seo_占位slug_站点配置_sitemap统计与链接_路由事件_无GSC()
     {
         var admin = await AdminAsync();
         var suffix = Guid.NewGuid().ToString("N")[..10];
@@ -347,12 +347,6 @@ public sealed class DashboardAdminTests
         var before = await AnalyticsTestSupport.WithDbAsync(_fixture, async db => new
         {
             Published = await db.Posts.CountAsync(p => p.PublishedAt != null),
-            MissingSeoTitle = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.SeoTitle == null || p.SeoTitle.Trim() == "")),
-            MissingMeta = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.MetaDescription == null || p.MetaDescription.Trim() == "")),
-            MissingOg = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.OgImage == null || p.OgImage.Trim() == "")),
             PublishedSlugs = await db.Posts.Where(p => p.PublishedAt != null)
                 .Select(p => p.Slug).ToListAsync(),
             CategorySlugs = await db.Categories.Select(c => c.Slug).ToListAsync(),
@@ -372,35 +366,28 @@ public sealed class DashboardAdminTests
         await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBing", $"bing-{suffix}");
         await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBaidu", $"baidu-{suffix}");
 
-        var missing = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: $"dash-seo-missing-{suffix}");
         var filled = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: $"dash-seo-filled-{suffix}",
-            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+            _api, admin, publish: true, slug: $"dash-seo-filled-{suffix}");
         await SeoTestSupport.CreatePostAsync(
             _api, admin, publish: false, slug: $"dash-seo-draft-{suffix}");
         var category = await SeoTestSupport.CreateCategoryAsync(_api, admin, slug: $"dash-seo-cat-{suffix}");
         var tag = await SeoTestSupport.CreateTagAsync(_api, admin, slug: $"dash-seo-tag-{suffix}");
 
         // 占位 slug 口径：
-        // 1) 创建时不传 slug → 确定性 fallback（post-{Id前12位hex}）；写满 SEO 字段避免影响其他缺失计数
+        // 1) 创建时不传 slug → 确定性 fallback（post-{Id前12位hex}）
         var fallbackPost = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: null,
-            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+            _api, admin, publish: true, slug: null);
         // 2) 带数字唯一化后缀（-2）的占位 slug 仍算占位
         var fallbackSuffixSlug = $"post-{Guid.NewGuid():N}"[..17] + "-2";
         var fallbackSuffixPost = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: fallbackSuffixSlug,
-            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+            _api, admin, publish: true, slug: fallbackSuffixSlug);
         // 3) 同前缀但 12 位 hex 之后不是数字后缀 → 人工 slug，不算占位
         var fakeFallbackSlug = $"post-{Guid.NewGuid():N}"[..17] + "x";
         var fakeFallbackPost = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: fakeFallbackSlug,
-            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+            _api, admin, publish: true, slug: fakeFallbackSlug);
         // 4) 草稿即使仍是占位 slug 也不计入 SEO 审计
         var fallbackDraft = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: false, slug: null,
-            seoTitle: "SEO 标题", metaDescription: "SEO 描述", ogImage: SeoTestSupport.GoodOgImageUrl);
+            _api, admin, publish: false, slug: null);
         // 5) 分类/标签不传 slug → 生成 category-/tag- 占位 slug；人工 category-/tag- 前缀不算占位
         var fallbackCategory = await SeoTestSupport.CreateCategoryAsync(
             _api, admin, name: $"0000占位分类-{suffix}");
@@ -414,12 +401,6 @@ public sealed class DashboardAdminTests
         var after = await AnalyticsTestSupport.WithDbAsync(_fixture, async db => new
         {
             Published = await db.Posts.CountAsync(p => p.PublishedAt != null),
-            MissingSeoTitle = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.SeoTitle == null || p.SeoTitle.Trim() == "")),
-            MissingMeta = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.MetaDescription == null || p.MetaDescription.Trim() == "")),
-            MissingOg = await db.Posts.CountAsync(p =>
-                p.PublishedAt != null && (p.OgImage == null || p.OgImage.Trim() == "")),
             Categories = await db.Categories.CountAsync(),
             Tags = await db.Tags.CountAsync(),
             Collections = await db.Collections.CountAsync(),
@@ -432,29 +413,19 @@ public sealed class DashboardAdminTests
 
         var data = await GetOkAsync<DashboardSeoResponse>("/api/admin/analytics/seo");
 
-        // ---- 文章完整性（增量：只新增了 1 篇缺失的文章；filled 不算缺失，草稿不计）
+        // ---- 文章 slug 审计（增量：只新增了 2 篇占位 slug；草稿不计）
         Assert.Equal(after.Published, data.Posts.PublishedCount);
-        Assert.Equal(before.MissingSeoTitle + 1, data.Posts.MissingSeoTitleCount);
-        Assert.Equal(before.MissingMeta + 1, data.Posts.MissingMetaDescriptionCount);
-        Assert.Equal(before.MissingOg + 1, data.Posts.MissingOgImageCount);
         Assert.Equal(beforeFallbackPosts + 2, data.Posts.FallbackSlugCount);
         Assert.Equal(
             Math.Min(beforeFallbackPosts + 2, data.ListLimit),
             data.Posts.FallbackSlug.Count);
         Assert.Equal(50, data.ListLimit);
 
-        Assert.Contains(data.Posts.MissingSeoTitle, p => p.Id == missing.Id);
-        Assert.Contains(data.Posts.MissingMetaDescription, p => p.Id == missing.Id);
-        Assert.Contains(data.Posts.MissingOgImage, p => p.Id == missing.Id);
-        Assert.DoesNotContain(data.Posts.MissingSeoTitle, p => p.Id == filled.Id);
-        Assert.DoesNotContain(data.Posts.MissingMetaDescription, p => p.Id == filled.Id);
-        Assert.DoesNotContain(data.Posts.MissingOgImage, p => p.Id == filled.Id);
         // 新发布的占位 slug 文章在列表里；草稿、同前缀人工 slug、已填 slug 文章都不在
         Assert.Contains(data.Posts.FallbackSlug, p => p.Id == fallbackPost.Id);
         Assert.Contains(data.Posts.FallbackSlug, p => p.Id == fallbackSuffixPost.Id);
         Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == fakeFallbackPost.Id);
         Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == fallbackDraft.Id);
-        Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == missing.Id);
         Assert.DoesNotContain(data.Posts.FallbackSlug, p => p.Id == filled.Id);
 
         // ---- 分类/标签占位 slug；专栏仍为缺 slug 口径（数据库 NOT NULL，正常为 0）
@@ -513,9 +484,22 @@ public sealed class DashboardAdminTests
             data.Sitemap.UrlCount);
         Assert.True(data.Sitemap.PostUrlCount >= 2);
         Assert.NotNull(data.Sitemap.LastModified);
+
+        // ---- SSR 路由事件：计数口径一致，保留期来自配置
+        var seoOptions = AnalyticsTestSupport.GetOptions(_fixture);
+        Assert.Equal(seoOptions.SeoRouteEventsRetentionDays, data.SeoRouteEvents.RetentionDays);
+        Assert.Equal(
+            data.SeoRouteEvents.Redirect301Count + data.SeoRouteEvents.NotFound404Count
+            + data.SeoRouteEvents.Gone410Count,
+            data.SeoRouteEvents.TotalEvents);
+        Assert.True(data.SeoRouteEvents.RecentEvents.Count <= 50);
+
         var json = System.Text.Json.JsonSerializer.Serialize(data);
         Assert.False(json.Contains("searchConsole", StringComparison.OrdinalIgnoreCase));
         Assert.False(json.Contains("gsc", StringComparison.OrdinalIgnoreCase));
+        Assert.False(json.Contains("missingSeoTitle", StringComparison.OrdinalIgnoreCase));
+        Assert.False(json.Contains("missingMetaDescription", StringComparison.OrdinalIgnoreCase));
+        Assert.False(json.Contains("missingOgImage", StringComparison.OrdinalIgnoreCase));
     }
 
     [Fact]
@@ -585,7 +569,7 @@ public sealed class DashboardAdminTests
     // ------------------------------------------------------------------ 运维与安全
 
     [Fact]
-    public async Task Ops_采集管道健康_账号概览_Phase3占位_不伪造()
+    public async Task Ops_采集管道健康_账号概览_Phase3已接入_真实数据源()
     {
         var humanVisitor = Guid.NewGuid();
         var botVisitor = Guid.NewGuid();
@@ -616,7 +600,7 @@ public sealed class DashboardAdminTests
         Assert.Equal(AnalyticsTestSupport.GetOptions(_fixture).RetentionDays, data.Pipeline.RetentionDays);
         Assert.True(data.Pipeline.EventsInRange > 0);
 
-        // 账号侧：只汇总现有 Users/Authors/ExternalLogins，不新增安全事件表
+        // 账号侧：汇总现有 Users/Authors/ExternalLogins
         Assert.True(data.Accounts.Total >= 1);
         Assert.True(data.Accounts.Active >= 1);
         Assert.True(data.Accounts.Admins >= 1);
@@ -624,12 +608,30 @@ public sealed class DashboardAdminTests
         Assert.True(data.AuthorLinks.AuthorCount >= data.AuthorLinks.LinkedAuthorCount);
         Assert.NotNull(data.ExternalLogins);
 
-        // Phase 3 数据源一律不可用（false），明确告知前端显示“待接入”
-        Assert.False(data.NotAvailable.RequestMetrics);
-        Assert.False(data.NotAvailable.SecurityEvents);
-        Assert.False(data.NotAvailable.SeoRouteEvents);
-        Assert.False(data.NotAvailable.AuditLogs);
-        Assert.Equal("Phase 3", data.NotAvailable.Phase);
+        var options = AnalyticsTestSupport.GetOptions(_fixture);
+
+        // Phase 3 四类数据源均已接入，不再有 NotAvailable 占位
+        Assert.True(data.Sources.RequestMetrics);
+        Assert.True(data.Sources.SecurityEvents);
+        Assert.True(data.Sources.SeoRouteEvents);
+        Assert.True(data.Sources.AuditLogs);
+        Assert.Equal("Phase 3 已接入", data.Sources.Phase);
+
+        // 各数据源保留期与配置一致，汇总字段与明细口径一致
+        Assert.Equal(options.RequestMetricsRetentionDays, data.RequestMetrics.RetentionDays);
+        Assert.Equal(options.SecurityEventsRetentionDays, data.SecurityEvents.RetentionDays);
+        Assert.Equal(options.SeoRouteEventsRetentionDays, data.SeoRouteEvents.RetentionDays);
+        Assert.Equal(options.AuditLogRetentionDays, data.AuditLogs.RetentionDays);
+        Assert.Equal(
+            data.RequestMetrics.TotalRequests,
+            data.RequestMetrics.Trend.Sum(t => t.Requests));
+        Assert.True(data.SecurityEvents.TotalEvents >=
+            data.SecurityEvents.LoginFailedCount + data.SecurityEvents.RateLimitedCount);
+        Assert.Equal(
+            data.SeoRouteEvents.Redirect301Count + data.SeoRouteEvents.NotFound404Count
+            + data.SeoRouteEvents.Gone410Count,
+            data.SeoRouteEvents.TotalEvents);
+        Assert.NotNull(data.AuditLogs.RecentEvents);
 
         // 空区间：不伪造 0 趋势/机器人占比
         var empty = await GetOkAsync<DashboardOpsResponse>(
@@ -643,7 +645,16 @@ public sealed class DashboardAdminTests
         Assert.Equal(0, empty.Pipeline.Bots.BotPageViews);
         Assert.Equal(0, empty.Pipeline.Bots.HumanPageViews);
         Assert.Null(empty.Pipeline.Bots.BotRatio);
-        Assert.False(empty.NotAvailable.RequestMetrics);
+        // Phase 3 数据源仍为已接入；区间内没有事件时返回空集而不是伪造数据
+        Assert.True(empty.Sources.RequestMetrics);
+        Assert.Equal(0, empty.RequestMetrics.TotalRequests);
+        Assert.Empty(empty.RequestMetrics.Trend);
+        Assert.Equal(0, empty.SecurityEvents.TotalEvents);
+        Assert.Empty(empty.SecurityEvents.RecentEvents);
+        Assert.Equal(0, empty.SeoRouteEvents.TotalEvents);
+        Assert.Empty(empty.SeoRouteEvents.RecentEvents);
+        Assert.Equal(0, empty.AuditLogs.TotalEvents);
+        Assert.Empty(empty.AuditLogs.RecentEvents);
     }
 }
 
@@ -756,13 +767,7 @@ public sealed record SeoSlugIssueResponse(Guid Id, string Name, string Slug);
 public sealed record SeoPostAuditResponse(
     int PublishedCount,
     int FallbackSlugCount,
-    List<SeoIssuePostResponse> FallbackSlug,
-    int MissingSeoTitleCount,
-    List<SeoIssuePostResponse> MissingSeoTitle,
-    int MissingMetaDescriptionCount,
-    List<SeoIssuePostResponse> MissingMetaDescription,
-    int MissingOgImageCount,
-    List<SeoIssuePostResponse> MissingOgImage);
+    List<SeoIssuePostResponse> FallbackSlug);
 
 public sealed record SeoSlugAuditResponse(
     int CategoryCount,
@@ -794,6 +799,23 @@ public sealed record SitemapResponse(
 
 public sealed record SeoLinksResponse(string? SiteBaseUrl, string Sitemap, string Robots, string Rss);
 
+public sealed record SeoRouteEventResponse(
+    long Id,
+    DateTimeOffset OccurredAt,
+    string Path,
+    int Status,
+    string? RedirectTo,
+    string Source,
+    bool? IsBot);
+
+public sealed record SeoRouteEventsResponse(
+    int TotalEvents,
+    int Redirect301Count,
+    int NotFound404Count,
+    int Gone410Count,
+    List<SeoRouteEventResponse> RecentEvents,
+    int RetentionDays);
+
 public sealed record DashboardSeoResponse(
     DateTimeOffset GeneratedAt,
     SeoLinksResponse Links,
@@ -801,6 +823,7 @@ public sealed record DashboardSeoResponse(
     SeoPostAuditResponse Posts,
     SeoSlugAuditResponse Taxonomies,
     SitemapResponse Sitemap,
+    SeoRouteEventsResponse SeoRouteEvents,
     int ListLimit);
 
 public sealed record BotsResponse(int BotPageViews, int HumanPageViews, double? BotRatio);
@@ -827,7 +850,74 @@ public sealed record ExternalLoginResponse(string Provider, int BindingCount, Da
 
 public sealed record AuthorLinksResponse(int AuthorCount, int LinkedAuthorCount, int AuthorsWithoutAccount);
 
-public sealed record NotAvailableResponse(bool RequestMetrics, bool SecurityEvents, bool SeoRouteEvents, bool AuditLogs, string Phase);
+public sealed record OpsSourcesResponse(bool RequestMetrics, bool SecurityEvents, bool SeoRouteEvents, bool AuditLogs, string Phase);
+
+public sealed record OpsRequestTrendResponse(
+    string Date,
+    int Requests,
+    int ClientErrors,
+    int ServerErrors,
+    int RateLimited);
+
+public sealed record OpsRequestRouteResponse(
+    string Source,
+    string Route,
+    string Method,
+    int Requests,
+    int ClientErrors,
+    int ServerErrors,
+    int RateLimited,
+    double AverageDurationMs,
+    int MaxDurationMs);
+
+public sealed record OpsRequestMetricsResponse(
+    int TotalRequests,
+    int ClientErrors,
+    int ServerErrors,
+    int RateLimited,
+    double AverageDurationMs,
+    int MaxDurationMs,
+    List<OpsRequestTrendResponse> Trend,
+    List<OpsRequestRouteResponse> TopRoutes,
+    List<OpsRequestRouteResponse> SlowRoutes,
+    int RetentionDays);
+
+public sealed record OpsSecurityEventResponse(
+    long Id,
+    DateTimeOffset OccurredAt,
+    string EventType,
+    Guid? AccountId,
+    string? IpAddress,
+    string? Detail);
+
+public sealed record OpsSecurityIpResponse(
+    string IpAddress,
+    int EventCount,
+    DateTimeOffset LastSeenAt,
+    string? LastEventType);
+
+public sealed record OpsSecurityEventsResponse(
+    int TotalEvents,
+    int LoginFailedCount,
+    int RateLimitedCount,
+    List<OpsSecurityIpResponse> TopIps,
+    List<OpsSecurityEventResponse> RecentEvents,
+    int RetentionDays);
+
+public sealed record OpsAuditLogResponse(
+    long Id,
+    DateTimeOffset OccurredAt,
+    Guid? ActorUserId,
+    string? ActorEmail,
+    string Action,
+    string TargetType,
+    string? TargetId,
+    string Summary);
+
+public sealed record OpsAuditLogsResponse(
+    int TotalEvents,
+    List<OpsAuditLogResponse> RecentEvents,
+    int RetentionDays);
 
 public sealed record DashboardOpsResponse(
     string Timezone,
@@ -838,4 +928,8 @@ public sealed record DashboardOpsResponse(
     AccountsResponse Accounts,
     List<ExternalLoginResponse> ExternalLogins,
     AuthorLinksResponse AuthorLinks,
-    NotAvailableResponse NotAvailable);
+    OpsRequestMetricsResponse RequestMetrics,
+    OpsSecurityEventsResponse SecurityEvents,
+    SeoRouteEventsResponse SeoRouteEvents,
+    OpsAuditLogsResponse AuditLogs,
+    OpsSourcesResponse Sources);

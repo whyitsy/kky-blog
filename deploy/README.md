@@ -10,6 +10,11 @@
 > **2026-12-30 核对**：v0.7.0（commit `036dba5`）已发布并在线，`https://www.kkynet.site/api/version`
 > 返回 `v0.7.0`；当前生产为五服务编排，CI 部署超时规则与排错以
 > [../tools/deploy/README.md](../tools/deploy/README.md) 为准。
+>
+> **2026-12-31 补充**：移除文章级 SEO 字段并接入 Phase 3 运维/安全数据源（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）；
+> 四表随应用启动 `Database.Migrate()` 自动创建，**无需新表初始化脚本或额外部署步骤**；无新增必填环境变量；
+> `SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR → WebApi 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`）；
+> `/api/internal/` 仅容器内网可达（Nginx 公网一律 404）。该批改动尚未发布，详见 [../docs/阶段二交付说明.md](../docs/阶段二交付说明.md) §14 与 [../docs/分析后端接口契约.md](../docs/分析后端接口契约.md) §7。
 
 本目录放**部署期**需要的产物（镜像定义、站点配置）。
 它不属于任何 .NET 工程，因此不参与 `dotnet build`。
@@ -219,7 +224,7 @@ docker rm pgsql-old
 |---|---|
 | `webapi.Dockerfile` | 后端镜像（多阶段：SDK 构建 → ASP.NET 运行时） |
 | `nginx.Dockerfile` | 前端构建（Node）→ Nginx 网关镜像（静态资源 + 后台 SPA fallback 副本） |
-| `nginx.conf` | Nginx 站点配置：公开页反代 SSR + 后台 SPA fallback + `/api`/SEO 端点反代 + 静态资源 |
+| `nginx.conf` | Nginx 站点配置：公开页反代 SSR + 后台 SPA fallback + `/api`/SEO 端点反代 + `/api/internal/` 公网 404 + 静态资源 |
 | `ssr.Dockerfile` | 公开页 SSR Node 镜像（Vite SSR 构建 + 生产依赖，非 root，256 MB 内存上限） |
 | `../docker-compose.yml` | 五服务编排：`nginx` / `ssr` / `webapi` / `pgsql` / `redis` —— 其中 **pgsql 与 redis 是第三方镜像（只拉不建）**，见 §1 |
 | `../.env.example` | 环境变量模板（**含密钥的真实 `.env` 不入库**） |
@@ -234,6 +239,7 @@ docker rm pgsql-old
 |---|---|
 | 后台 SPA history fallback | `curl -i http://localhost:8080/admin/posts/new` —— 配错立刻 404；公开页 `/post/<slug>` 现在走 SSR，不再回落 SPA |
 | `X-Forwarded-For` | 对比带/不带伪造头的限流行为（§5.6 有实测记录） |
+| 内部上报边界 | `curl -i http://localhost:8080/api/internal/request-metrics` 应为 404（Nginx 拦截）；只有容器内网可直连 `webapi:8080` 调该接口 |
 | 工作目录 | 容器内 `WORKDIR /app` 决定 `logs/` 与 `media/` 落在哪 |
 
 **收益**：远程部署时你只需要面对「服务器环境」这一个变量，而不是两个。

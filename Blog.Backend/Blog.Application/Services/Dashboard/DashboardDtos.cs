@@ -133,21 +133,16 @@ namespace Blog.Application.Services.Dashboard
     public sealed record SeoSlugIssueDto(Guid Id, string Name, string Slug);
 
     /// <summary>
-    /// 已发布文章的站内 SEO 字段缺失与占位 slug 统计（列表最多 <c>ListLimit</c> 条，计数为全量）。
+    /// 已发布文章的占位 slug 统计（列表最多 <c>ListLimit</c> 条，计数为全量）。
     ///
     /// <para>「占位 slug」指仍为迁移/自动生成形态（<c>post-{Id前12位hex}</c>，可带 <c>-2</c> 等唯一化后缀）
-    /// 的 slug，判定与 <see cref="Common.SlugRules.IsFallback"/> 等价；它与「缺 SEO 标题」是不同指标（URL 标识 vs 搜索摘要）。</para>
+    /// 的 slug，判定与 <see cref="Common.SlugRules.IsFallback"/> 等价。文章标题/描述/分享图不再提供文章级 SEO 字段，
+    /// 标题使用文章标题、描述使用摘要/正文、分享图使用封面/站点默认图。</para>
     /// </summary>
     public sealed record SeoPostAuditDto(
         int PublishedCount,
         int FallbackSlugCount,
-        IReadOnlyList<SeoIssuePostDto> FallbackSlug,
-        int MissingSeoTitleCount,
-        IReadOnlyList<SeoIssuePostDto> MissingSeoTitle,
-        int MissingMetaDescriptionCount,
-        IReadOnlyList<SeoIssuePostDto> MissingMetaDescription,
-        int MissingOgImageCount,
-        IReadOnlyList<SeoIssuePostDto> MissingOgImage);
+        IReadOnlyList<SeoIssuePostDto> FallbackSlug);
 
     /// <summary>
     /// 分类/标签的占位 slug 统计（<c>category-...</c>/<c>tag-...</c> fallback 形态）与专栏的 slug 缺失检查。
@@ -186,6 +181,24 @@ namespace Blog.Application.Services.Dashboard
     /// <summary>公开 SEO 端点链接（规范域名未配置时退化为站内绝对路径）</summary>
     public sealed record SeoLinksDto(string? SiteBaseUrl, string Sitemap, string Robots, string Rss);
 
+    /// <summary>SSR 失败/重定向记录（301/404/410；不含 query/IP/UA）</summary>
+    public sealed record SeoRouteEventDto(
+        long Id,
+        DateTimeOffset OccurredAt,
+        string Path,
+        int Status,
+        string? RedirectTo,
+        string Source,
+        bool? IsBot);
+
+    public sealed record SeoRouteEventsDto(
+        int TotalEvents,
+        int Redirect301Count,
+        int NotFound404Count,
+        int Gone410Count,
+        IReadOnlyList<SeoRouteEventDto> RecentEvents,
+        int RetentionDays);
+
     /// <summary>
     /// SEO 页签：只展示站内 SEO 字段完整度 + 站点配置 + sitemap/robots/rss 状态。
     /// 按裁定 B14 不接入 Search Console/Bing/百度自动数据，无外部流量/排名指标。
@@ -197,9 +210,10 @@ namespace Blog.Application.Services.Dashboard
         SeoPostAuditDto Posts,
         SeoSlugAuditDto Taxonomies,
         SitemapStatusDto Sitemap,
+        SeoRouteEventsDto SeoRouteEvents,
         int ListLimit);
 
-    // ------------------------------------------------------------------ 运维与安全（Phase 3 占位）
+    // ------------------------------------------------------------------ 运维与安全（Phase 3 已接入）
 
     /// <summary>采集管道健康（只统计匿名事件表，不包含 HTTP 状态码/登录失败）</summary>
     public sealed record PipelineHealthDto(
@@ -224,13 +238,83 @@ namespace Blog.Application.Services.Dashboard
 
     public sealed record OpsAuthorLinksDto(int AuthorCount, int LinkedAuthorCount, int AuthorsWithoutAccount);
 
-    /// <summary>Phase 3 才采集的数据源当前一律不可用，明确返回 false 让前端显示“待接入”</summary>
-    public sealed record OpsNotAvailableDto(
+    /// <summary>Phase 3 数据源接入状态（全部已接入）</summary>
+    public sealed record OpsSourcesDto(
         bool RequestMetrics,
         bool SecurityEvents,
         bool SeoRouteEvents,
         bool AuditLogs,
         string Phase);
+
+    public sealed record OpsRequestTrendDto(
+        string Date,
+        int Requests,
+        int ClientErrors,
+        int ServerErrors,
+        int RateLimited);
+
+    public sealed record OpsRequestRouteDto(
+        string Source,
+        string Route,
+        string Method,
+        int Requests,
+        int ClientErrors,
+        int ServerErrors,
+        int RateLimited,
+        double AverageDurationMs,
+        int MaxDurationMs);
+
+    /// <summary>请求指标（WebApi 中间件 + SSR 上报；按小时桶聚合，4xx 不含 429）</summary>
+    public sealed record OpsRequestMetricsDto(
+        int TotalRequests,
+        int ClientErrors,
+        int ServerErrors,
+        int RateLimited,
+        double AverageDurationMs,
+        int MaxDurationMs,
+        IReadOnlyList<OpsRequestTrendDto> Trend,
+        IReadOnlyList<OpsRequestRouteDto> TopRoutes,
+        IReadOnlyList<OpsRequestRouteDto> SlowRoutes,
+        int RetentionDays);
+
+    public sealed record OpsSecurityEventDto(
+        long Id,
+        DateTimeOffset OccurredAt,
+        string EventType,
+        Guid? AccountId,
+        string? IpAddress,
+        string? Detail);
+
+    public sealed record OpsSecurityIpDto(
+        string IpAddress,
+        int EventCount,
+        DateTimeOffset LastSeenAt,
+        string? LastEventType);
+
+    /// <summary>安全事件（登录失败 / 限流）：AdminOnly、不缓存；完整 IP 仅在保留期内可见。</summary>
+    public sealed record OpsSecurityEventsDto(
+        int TotalEvents,
+        int LoginFailedCount,
+        int RateLimitedCount,
+        IReadOnlyList<OpsSecurityIpDto> TopIps,
+        IReadOnlyList<OpsSecurityEventDto> RecentEvents,
+        int RetentionDays);
+
+    public sealed record OpsAuditLogDto(
+        long Id,
+        DateTimeOffset OccurredAt,
+        Guid? ActorUserId,
+        string? ActorEmail,
+        string Action,
+        string TargetType,
+        string? TargetId,
+        string Summary);
+
+    public sealed record OpsAuditLogsDto(
+        int TotalEvents,
+        IReadOnlyList<OpsAuditLogDto> RecentEvents,
+        int RetentionDays);
+
 
     public sealed record DashboardOpsDto(
         AnalyticsRangeDto Range,
@@ -242,5 +326,9 @@ namespace Blog.Application.Services.Dashboard
         OpsAccountsDto Accounts,
         IReadOnlyList<OpsExternalLoginDto> ExternalLogins,
         OpsAuthorLinksDto AuthorLinks,
-        OpsNotAvailableDto NotAvailable);
+        OpsRequestMetricsDto RequestMetrics,
+        OpsSecurityEventsDto SecurityEvents,
+        SeoRouteEventsDto SeoRouteEvents,
+        OpsAuditLogsDto AuditLogs,
+        OpsSourcesDto Sources);
 }

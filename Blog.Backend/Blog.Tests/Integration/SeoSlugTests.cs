@@ -8,11 +8,10 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blog.Tests.Integration;
 
 /// <summary>
-/// slug 与 SEO 字段的端点级测试：
+/// slug 的端点级测试：
 ///   - 新文章无 slug 时：DeepSeek 未配置 → 确定性 fallback（post-{Id前12位hex}）；
 ///   - 显式 slug 的规范化、格式校验（4001）与唯一冲突（4003）；
 ///   - 更新时不传 slug 保留原值；改 slug 后旧 slug 不再解析（不做旧 URL 301/SlugHistory）；
-///   - 文章 SEO 字段创建/更新/清空、OG 图白名单与长度上限；
 ///   - 分类/标签 slug 自动生成、唯一、按 slug 读取；
 ///   - 按 slug 读取文章是**只读**（ViewCount 不变），草稿与软删 404；
 ///   - 后台回填接口的权限与「未配置 Key 明确报错」。
@@ -187,72 +186,6 @@ public sealed class SeoSlugTests
         Assert.Equal(newSlug, newLookup.Data!.Slug);
     }
 
-    [Fact]
-    public async Task 文章SEO字段_创建更新_可选保留与清空_OG图白名单与长度校验()
-    {
-        var admin = await AdminAsync();
-        var slug = $"seo-fields-{Guid.NewGuid():N}";
-        const string seoTitle = "SEO 标题：测试";
-        const string meta = "这是 Meta 描述，用于测试 SEO 字段的保存与清空。";
-
-        var created = await SeoTestSupport.CreatePostAsync(
-            _api, admin, slug: slug, seoTitle: seoTitle, metaDescription: meta,
-            ogImage: SeoTestSupport.GoodOgImageUrl);
-
-        Assert.Equal(seoTitle, created.SeoTitle);
-        Assert.Equal(meta, created.MetaDescription);
-        Assert.Equal(SeoTestSupport.GoodOgImageUrl, created.OgImage);
-
-        // 旧管理端风格的更新（完全没有 SEO 字段）：SEO 字段应保留而不是被清空
-        var (legacyStatus, legacyCode, legacyData, legacyMessage) = await _api.CallAsync<SeoPostDetail>(
-            HttpMethod.Put, $"/api/posts/{created.Id}", admin,
-            new
-            {
-                title = created.Title,
-                content = "更新后的正文",
-                summary = (string?)null,
-                coverImage = "",
-                categoryId = (Guid?)null,
-                tagIds = Array.Empty<Guid>(),
-                collectionIds = Array.Empty<Guid>(),
-                version = created.Version,
-            });
-        Assert.True(legacyStatus == HttpStatusCode.OK && legacyCode == Codes.Ok,
-            $"旧客户端更新失败 {legacyStatus}/{legacyCode} {legacyMessage}");
-        Assert.Equal(seoTitle, legacyData!.SeoTitle);
-        Assert.Equal(meta, legacyData.MetaDescription);
-        Assert.Equal(SeoTestSupport.GoodOgImageUrl, legacyData.OgImage);
-        Assert.Equal(slug, legacyData.Slug);
-
-        // 显式传空字符串 = 清空
-        var cleared = await UpdatePostAsync(
-            admin, legacyData, slug: null, seoTitle: "", metaDescription: "", ogImage: "");
-        Assert.True(cleared.Status == HttpStatusCode.OK && cleared.Code == Codes.Ok,
-            $"清空 SEO 字段失败 {cleared.Status}/{cleared.Code} {cleared.Message}");
-        Assert.Null(cleared.Data!.SeoTitle);
-        Assert.Null(cleared.Data.MetaDescription);
-        Assert.Null(cleared.Data.OgImage);
-
-        // 非法 OG 图（外链）→ 4001，带字段名
-        var badOg = await UpdatePostAsync(admin, cleared.Data, slug: null, ogImage: SeoTestSupport.EvilMediaUrl);
-        Assert.Equal(HttpStatusCode.BadRequest, badOg.Status);
-        Assert.Equal(Codes.InvalidArgument, badOg.Code);
-        Assert.Contains("OG", badOg.Message);
-
-        // SEO 标题超 200 / Meta 描述超 300 → 4001
-        var longSeoTitle = await UpdatePostAsync(
-            admin, cleared.Data, slug: null, seoTitle: new string('标', FieldLimits.PostSeoTitle + 1));
-        Assert.Equal(HttpStatusCode.BadRequest, longSeoTitle.Status);
-        Assert.Equal(Codes.InvalidArgument, longSeoTitle.Code);
-        Assert.Contains("SEO 标题", longSeoTitle.Message);
-
-        var longMeta = await UpdatePostAsync(
-            admin, cleared.Data, slug: null, metaDescription: new string('描', FieldLimits.PostMetaDescription + 1));
-        Assert.Equal(HttpStatusCode.BadRequest, longMeta.Status);
-        Assert.Equal(Codes.InvalidArgument, longMeta.Code);
-        Assert.Contains("Meta 描述", longMeta.Message);
-    }
-
     // ------------------------------------------------------------------ 按 slug 读取（只读）
 
     [Fact]
@@ -263,13 +196,12 @@ public sealed class SeoSlugTests
         var draftSlug = $"readonly-draft-{Guid.NewGuid():N}";
 
         var published = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: publishedSlug,
-            seoTitle: "只读测试标题", metaDescription: "只读测试描述");
+            _api, admin, publish: true, slug: publishedSlug);
         var draft = await SeoTestSupport.CreatePostAsync(_api, admin, publish: false, slug: draftSlug);
 
         Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
 
-        // 匿名按 slug 读 3 次：200、内容含 slug/SEO 字段
+        // 匿名按 slug 读 3 次：200、内容含 slug
         for (var i = 0; i < 3; i++)
         {
             var (status, code, data, message) = await _api.CallAsync<SeoPostDetail>(
@@ -277,8 +209,6 @@ public sealed class SeoSlugTests
             Assert.True(status == HttpStatusCode.OK && code == Codes.Ok,
                 $"按 slug 读取应 200，实际 {status}/{code} {message}");
             Assert.Equal(publishedSlug, data!.Slug);
-            Assert.Equal("只读测试标题", data.SeoTitle);
-            Assert.Equal("只读测试描述", data.MetaDescription);
         }
 
         // ViewCount 必须没有变化（by-slug 不计数、不写分析事件）
@@ -575,8 +505,7 @@ public sealed class SeoSlugTests
     // ------------------------------------------------------------------ 辅助
 
     private Task<(HttpStatusCode Status, int Code, SeoPostDetail? Data, string Message)> UpdatePostAsync(
-        string token, SeoPostDetail post, string? slug, string? seoTitle = null,
-        string? metaDescription = null, string? ogImage = null)
+        string token, SeoPostDetail post, string? slug)
     {
         return _api.CallAsync<SeoPostDetail>(HttpMethod.Put, $"/api/posts/{post.Id}", token, new
         {
@@ -589,9 +518,6 @@ public sealed class SeoSlugTests
             collectionIds = Array.Empty<Guid>(),
             version = post.Version,
             slug,
-            seoTitle,
-            metaDescription,
-            ogImage,
         });
     }
 

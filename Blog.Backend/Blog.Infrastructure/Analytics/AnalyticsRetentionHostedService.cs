@@ -1,5 +1,6 @@
 using Blog.Application.Interfaces;
 using Blog.Application.Services.Analytics;
+using Blog.Application.Services.Ops;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -66,6 +67,15 @@ namespace Blog.Infrastructure.Analytics
                 else
                 {
                     _logger.LogDebug("Analytics 保留清理：无过期事件（cutoff {Cutoff:o}）", result.Cutoff);
+                }
+
+                var opsRetention = scope.ServiceProvider.GetRequiredService<OpsRetentionService>();
+                var ops = await opsRetention.RunOnceAsync(cancellationToken);
+                if (ops.RequestMetricsDeleted + ops.SecurityEventsDeleted + ops.SeoRouteEventsDeleted + ops.AuditLogsDeleted > 0)
+                {
+                    _logger.LogInformation(
+                        "Ops 保留清理：RequestMetrics {RequestMetrics} / SecurityEvents {SecurityEvents} / SeoRouteEvents {SeoRouteEvents} / AuditLogs {AuditLogs}",
+                        ops.RequestMetricsDeleted, ops.SecurityEventsDeleted, ops.SeoRouteEventsDeleted, ops.AuditLogsDeleted);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
