@@ -39,13 +39,13 @@
 │   ├── Blog.Application/          # 业务服务、DTO、缓存键、字段长度、错误码
 │   ├── Blog.Infrastructure/       # EF Core、仓储实现、缓存、限流、安全、文件
 │   ├── Blog.WebApi/               # Program.cs、控制器、中间件、健康检查、appsettings
-│   ├── Blog.Tests/                # xUnit 单元 + 集成测试（连真实 PG，136 个 [Fact]/[Theory]）
-│   ├── Directory.Build.props      # 版本号（正式版本的唯一来源是 CI 注入的 git tag）
+│   ├── Blog.Tests/                # xUnit 单元 + 集成测试（含连真实 PostgreSQL 的集成测试，599 项）
+│   ├── Directory.Build.props      # 程序集元数据版本（仅本地标记；线上 /api/version 由 CI 注入）
 │   └── coverage.runsettings       # 覆盖率口径（排除 EF 迁移与源生成代码）
-├── Blog.FrontEnd/                 # Vue 3 + Vite（src/ 约 1.5 万行）
+├── Blog.FrontEnd/                 # Vue 3 + Vite（src/ 约 3.4 万行 .ts/.vue）
 │   ├── src/api/                   # 每个后端资源一个 api 模块，统一走 http.ts
-│   ├── src/stores/                # Pinia：auth / search / site
-│   ├── src/ui/                    # ★ 独立 UI 层：foundation（Token/通用类）+ 主题插件（aurora/paper）+ 切换器
+│   ├── src/stores/                # Pinia：app（搜索弹窗）/ auth / site / pageData / runtime
+│   ├── src/ui/                    # ★ 独立 UI 层：foundation + 主题插件（aurora/paper）+ 切换器；说明见 src/ui/README.md
 │   ├── src/views/                 # 数据控制器（公开站只组装 Page Model，视觉在 src/ui）
 │   ├── src/entry-client.ts        # 浏览器入口：hydrate / 后台 SPA / 埋点与认证接线
 │   ├── src/entry-server.ts        # SSR 入口：每请求新建 app/router/pinia/head
@@ -53,8 +53,9 @@
 │   ├── src/ssr/                   # 路由数据加载器、首屏状态序列化
 │   ├── server/index.mjs           # SSR Node 服务（公开页渲染、404/5xx、规范化 301、/healthz）
 │   ├── scripts/ssr-smoke.mjs      # SSR 冒烟（mock 只读公开 API）
-│   ├── src/utils/markdown.ts      # marked + DOMPurify（SSR/浏览器共用，XSS 防线）
-│   └── docs/主题系统设计.md        # Token 契约、主题插件接口、新增主题指南
+│   ├── tests/                     # node:test 纯函数单测（206 项）
+│   └── src/utils/markdown.ts      # marked + DOMPurify（SSR/浏览器共用，XSS 防线）
+├── docs/                          # 设计、方案、交付与部署文档（完整清单见 §8）
 ├── deploy/
 │   ├── webapi.Dockerfile          # 后端镜像（多阶段，非 root，HEALTHCHECK 打 /health）
 │   ├── nginx.Dockerfile           # 前端构建 → Nginx 镜像（静态资源 + SPA fallback 副本）
@@ -114,7 +115,7 @@ npm ci
 npm run dev                               # http://localhost:5173，/api 代理到 5131（公开页走 SPA 开发模式）
 ```
 
-`VITE_API_BASE` 留空 → 同源请求走 Vite 代理，**完全绕开 CORS**，相对路径的图片也能直接用。
+`VITE_API_BASE` 留空 → 同源请求走 Vite 代理（`.env.development` 默认 `VITE_PROXY_TARGET=http://localhost:5131`），**完全绕开 CORS**，相对路径的图片也能直接用。
 
 公开页 SSR（本地验证）：
 
@@ -135,7 +136,7 @@ docker compose ps        # 五个服务都应为 healthy（nginx / ssr / webapi 
 curl -i http://localhost:8080/health
 ```
 
-只有 `nginx` 发布 `8080`；`ssr`、`pgsql`、`redis` 刻意不映射到宿主机。
+只有 `nginx` 发布 `8080`；`webapi`、`ssr`、`pgsql`、`redis` 均不映射到宿主机。
 
 ---
 
@@ -152,10 +153,10 @@ cd Blog.Backend && dotnet ef migrations add <Name> --project Blog.Infrastructure
 BLOG_CONNECTION="Host=localhost;..." dotnet ef database update --project Blog.Infrastructure --startup-project Blog.WebApi
 
 # 前端
-npm test                 # node:test：Markdown/SEO/主题/路由数据键等纯函数单测
+npm test                 # node:test：Markdown/SEO/主题/导航/筛选/分析/登录会话等纯函数单测（206 项）
 npm run build            # vue-tsc -b && vite build（客户端 / 后台 SPA）
 npm run build:ssr        # 类型检查 + 客户端 dist/client + SSR 服务端 dist/server
-npm run test:ssr         # SSR 冒烟：首页/文章/搜索 noindex/404/301/主题 Cookie/5xx
+npm run test:ssr         # SSR 冒烟（63 项）：首页/文章/搜索 noindex/404/301/主题 Cookie/5xx
 
 # 部署
 bash tools/deploy/deploy.sh build all                    # 本地打包（仅首次部署用）
@@ -171,7 +172,7 @@ bash tools/deploy/deploy.sh status
 
 | 场景 | 动作 |
 |---|---|
-| 首次部署 | 本地 `deploy.sh build all` 打包 → `scp` 三个文件 + 脚本 → 服务器 `deploy.sh init <包> <域名>`（自动建 swap、生成 `.env`、起栈、装 Caddy） |
+| 首次部署 | 本地 `deploy.sh build all` 打包 → `scp` 镜像包 + 两份 compose + 脚本 → 服务器 `deploy.sh init <包> <域名>`（自动建 swap、生成 `.env`、起栈、装 Caddy） |
 | 日常上线 | `git tag -a vX.Y.Z && git push origin vX.Y.Z` → CI 自动发布镜像并 SSH 部署 |
 | 合并进 main | **只构建并留档镜像，不碰线上** |
 | 手工更新 | 服务器 `bash tools/deploy/deploy.sh update <完整sha>` |
@@ -215,14 +216,17 @@ bash tools/deploy/deploy.sh status
 | 作业 | 做什么 | 何时 |
 |---|---|---|
 | `hygiene` | 拒绝 CRLF 行尾 | 每次 push / PR |
-| `frontend` | `vue-tsc -b --force` + `npm test` + `vite build` + SSR 服务端构建 + SSR 冒烟 | 每次 push / PR |
-| `backend` | 格式检查 → 编译 → 全部测试（连**真实** PostgreSQL）→ 迁移链 + 分词映射断言 → 覆盖率 | 每次 push / PR |
+| `frontend` | `vue-tsc -b --force` + `npm test`（206 项）+ `vite build` + SSR 服务端构建 + SSR 冒烟（63 项） | 每次 push / PR |
+| `backend` | 格式检查 → Release 编译 → 全部测试（连**真实** PostgreSQL，收集覆盖率）→ 迁移链 + 分词映射断言 → 防假绿校验（trx/覆盖率报告必须产出） | 每次 push / PR |
 | `security` | NuGet（含传递依赖）+ npm 漏洞扫描 | 每次 push / PR，**只报告不阻断** |
-| `publish` | 构建 webapi / nginx / ssr 三个镜像推 GHCR，tag = commit sha | 合并进 main / 推 `v*` tag |
-| `deploy` | 同步 compose 与脚本 → SSH `deploy.sh update`（含 SSR）→ 从公网核对 sha 与公开首页 SSR 200 | **只有推 `v*` tag** |
+| `publish` | 构建 webapi / nginx / ssr 三个镜像推 GHCR；tag = commit sha，另推人读版本号，仅推 `v*` tag 时移动 `:latest` | 合并进 main / 推 `v*` tag |
+| `deploy` | 同步 compose 与脚本 → SSH `deploy.sh update`（含 SSR）→ 从公网核对 sha 与公开首页 SSR 200（含 `<title>`/canonical） | **只有推 `v*` tag** |
 
-几处刻意的"防假绿"：测试数为 0 判失败、覆盖率报告没产出判失败、漏洞扫描没输出结论判失败、
-部署后必须从公网看到这次的 sha。
+几处刻意的"防假绿"：测试数为 0 或 trx 报告缺失判失败、覆盖率报告没产出判失败、迁移链/分词映射断言不过判失败、
+漏洞扫描没输出结论判失败、部署后必须从公网看到这次的 sha 且首页是 SSR 200（含 `<title>`/canonical）。
+
+部署作业保持默认超时（`appleboy/ssh-action` 的 `command_timeout` 默认 10 分钟，作业 `timeout-minutes: 15`）；
+首次拉取较大/新增镜像超时的判断与预拉取、手动恢复流程见 [tools/deploy/README.md](tools/deploy/README.md) §3.1。
 
 ---
 
@@ -231,11 +235,15 @@ bash tools/deploy/deploy.sh status
 | 文档 | 内容 |
 |---|---|
 | [docs/部署手册.md](docs/部署手册.md) | ⭐ 本地开发/整栈、服务器部署、发布、回滚与验收清单（含现状快照） |
-| [docs/阶段二交付说明.md](docs/阶段二交付说明.md) | 阶段二 SSR / SEO / 第一方统计改动、上线步骤与验证 |
+| [docs/阶段二交付说明.md](docs/阶段二交付说明.md) | 阶段二 SSR / SEO / 第一方统计交付与验证记录、v0.7.0 上线状态 |
 | [docs/项目介绍.md](docs/项目介绍.md) | ⭐ 项目介绍：架构、后端设计、安全、部署全流程（偏后端视角） |
+| [docs/主题系统设计.md](docs/主题系统设计.md) | 前端 UI 层与主题系统契约：Token、主题插件接口、Page Model、主题切换 |
+| [Blog.FrontEnd/src/ui/README.md](Blog.FrontEnd/src/ui/README.md) | UI 层代码导航、三条规则与新增主题步骤 |
+| [docs/分析后端接口契约.md](docs/分析后端接口契约.md) | 第一方分析后端 API 契约（采集/退出/聚合/看板/SSR 内部令牌） |
+| [docs/埋点与SEO改造方案.md](docs/埋点与SEO改造方案.md) | 埋点、SEO 与 SSR 方案评审稿（历史设计决策与裁定覆盖） |
+| [docs/数据分析与图表方案.md](docs/数据分析与图表方案.md) | 后台数据分析与图表方案（历史设计决策与指标口径） |
+| [docs/待决策事项.md](docs/待决策事项.md) | 阶段二 A/B/C/D 各项裁定、假设与只读盘点记录 |
+| [docs/第三方登录接入准备.md](docs/第三方登录接入准备.md) | GitHub / 飞书第三方登录（已实现、默认关闭）的平台凭据、配置与自测步骤 |
 | [deploy/README.md](deploy/README.md) | PG 中文分词镜像选型、`chinese` 配置缺 `j,q` 的静默故障、本地整栈验证记录 |
 | [tools/deploy/README.md](tools/deploy/README.md) | 部署唯一入口的端到端流程、首次部署、回滚、排错 |
 | [tools/load/README.md](tools/load/README.md) | k6 压测、造数据脚本、已测性能基线 |
-
-
-

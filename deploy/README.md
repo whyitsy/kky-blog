@@ -6,6 +6,10 @@
 > **五服务**：`nginx` / `ssr` / `webapi` / `pgsql` / `redis`。下文 §5 的本地整栈验证记录是
 > SSR 上线前的历史实测结果（仍适用于 webapi/nginx/PG/Redis），不再包含 `ssr` 容器；
 > 当前部署流程以 [../tools/deploy/README.md](../tools/deploy/README.md) 与根 README 为准。
+>
+> **2026-12-30 核对**：v0.7.0（commit `036dba5`）已发布并在线，`https://www.kkynet.site/api/version`
+> 返回 `v0.7.0`；当前生产为五服务编排，CI 部署超时规则与排错以
+> [../tools/deploy/README.md](../tools/deploy/README.md) 为准。
 
 本目录放**部署期**需要的产物（镜像定义、站点配置）。
 它不属于任何 .NET 工程，因此不参与 `dotnet build`。
@@ -104,9 +108,11 @@ SELECT to_tsvector('chinese','一篇文章 五个参数');
 
 ### CI 里有一道回归防护
 
-`.github/workflows/ci.yml` 的「校验 chinese 检索配置的映射完整」步骤会在跑完测试后
+`.github/workflows/ci.yml` 在跑完测试后，会先在半配置的 `blog_stage2` 上执行完整迁移链
+（`dotnet ef database update`），再运行「校验 chinese 检索配置的映射完整」步骤，
 断言映射恰好是 `a,e,i,j,l,n,q,v`，并确认量词确实进了索引。
-**放在测试之后**是必须的：迁移由应用启动时执行，提前断言会假红。
+**放在测试与迁移之后**是必须的：测试夹具每次使用随机临时库、不迁移 `blog_stage2`，
+提前断言会假红。
 
 > 映射缺项是**完全静默**的故障：SQL 不报错，`/health` 也发现不了
 > （健康检查只查「zhparser 扩展在不在」和「`chinese` 配置存不存在」）。
@@ -226,8 +232,8 @@ docker rm pgsql-old
 
 | 坑 | 本地复现方式 |
 |---|---|
-| SPA history fallback | `curl -i http://localhost:8080/post/<id>` —— 配错立刻 404 |
-| `X-Forwarded-For` | 对比带/不带伪造头的限流行为（§5.5 有实测脚本） |
+| 后台 SPA history fallback | `curl -i http://localhost:8080/admin/posts/new` —— 配错立刻 404；公开页 `/post/<slug>` 现在走 SSR，不再回落 SPA |
+| `X-Forwarded-For` | 对比带/不带伪造头的限流行为（§5.6 有实测记录） |
 | 工作目录 | 容器内 `WORKDIR /app` 决定 `logs/` 与 `media/` 落在哪 |
 
 **收益**：远程部署时你只需要面对「服务器环境」这一个变量，而不是两个。
@@ -308,7 +314,7 @@ wget: can't connect to remote host: Connection refused
 > 只验证前者，你会带着一个永远 unhealthy 的容器上线 ——
 > 而编排系统（Swarm / K8s / 甚至 `depends_on: service_healthy`）会因此拒绝启动下游服务。
 
-### 5.5 验证记录（2026-09-12 实测）
+### 5.5 验证记录（2026-09-12 实测，SSR 上线前四服务）
 
 | 检查项 | 结果 |
 |---|---|
@@ -337,7 +343,7 @@ wget: can't connect to remote host: Connection refused
 1. `nginx.conf` 原先用 `proxy_add_x_forwarded_for`（nginx 文档里的常见范例），
    它会把**客户端自己发的 `X-Forwarded-For` 保留在前面**再追加真实 IP，
    头变成 `"<客户端伪造的IP>, <真实IP>"`。
-2. 而 `RateLimitingMiddleware.GetClientIp()` 取的是 `Split(',')[0]` —— **第一段**，
+2. 而当时的限流中间件取的是 `Split(',')[0]` —— **第一段**，
    也就是**客户端完全可控的那一段**。
 
 于是只要每次请求换一个伪造 IP，每个请求都会拿到一个全新的令牌桶。
@@ -348,12 +354,14 @@ wget: can't connect to remote host: Connection refused
 proxy_set_header X-Forwarded-For $remote_addr;
 ```
 
-**前提**：nginx 是唯一入口（本项目拓扑正是如此，`webapi` 不对外发布端口）。
-若将来前面再加 CDN / 云负载均衡，需要改用 `ngx_http_realip_module` 信任上游网段，
-**而不能简单回到追加写法**。
+**前提**：`webapi` 不对外发布端口（本地整栈入口是 nginx，生产是 Caddy → nginx）。
+若将来前面再加 CDN / 云负载均衡，需要把其回源网段加入 `set_real_ip_from`（当前已用
+`real_ip_header X-Forwarded-For` 配合 Caddy），**而不能简单回到追加写法**。
 
-> **更彻底的方案**（`[计划中]`）：
-> 应用侧改用 ASP.NET Core 的 `ForwardedHeadersMiddleware`，
-> 通过 `KnownProxies` / `KnownNetworks` 显式声明**只信任哪些代理**发来的转发头。
-> 那才是把"信任边界"表达在代码里，而不是依赖部署配置。
-> 在当前拓扑下 nginx 覆盖已经足够，故未立即实施。
+> **后续落实（2026-12-30 核对）**：应用侧的信任边界已经补上，但实现方式不是
+> `ForwardedHeadersMiddleware`，而是 `ClientInfo` + `ClientIpResolver`：只采信来自
+> `Analytics:TrustedProxyCidrs`（默认回环与私网）的 `X-Forwarded-For`，多段时从右向左
+> 跳过可信代理取第一个非代理地址；限流与匿名采集共用这一解析。nginx 侧同时配置了
+> `set_real_ip_from`（回环与 Docker 网桥）配合宿主机 Caddy，并继续用 `$remote_addr`
+> 覆盖 XFF。因此当前链路是「Caddy → nginx → WebApi」两层可信代理；若再加 CDN，
+> 需要把其网段纳入可信边界并重新评估。

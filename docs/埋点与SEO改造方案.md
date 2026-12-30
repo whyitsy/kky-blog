@@ -1,28 +1,32 @@
 # 埋点与 SEO 改造方案
 
-> 基准分支：`main` @ `edf78b2`（v0.6.0，2026-12-27 快进后）。
+> 状态：**已实施、已合入 `main`、随 `v0.7.0` 发布**。实施分支 `feat/stage2-analytics-seo` 经 PR #83 合入 `main`（merge commit `036dba5`，即 tag `v0.7.0`）；2026-12-30 按当前源码、配置与部署核对。
+> 设计基准：`main` @ `edf78b2`（v0.6.0，2026-12-27 快进后）。正文保留当时的设计与建议；与裁定/实现冲突之处，以文首“裁定覆盖”、[分析后端接口契约](./分析后端接口契约.md) 与当前代码为准。
 > 关联文档：[数据分析与后台图表整体方案](./数据分析与图表方案.md)：图表选型、后台信息架构与指标口径在那一篇。
 > 需要你裁定的阻塞项、默认项与旧数据问题：[待决策事项](./待决策事项.md)。**2026-12-27 已裁定**：最终执行以 [待决策事项](./待决策事项.md) §6 为准；与此处旧建议冲突的以裁定为准。
+> 实施范围与验收见 [阶段二交付说明](./阶段二交付说明.md)，当前生产部署快照见 [部署手册](./部署手册.md)。
 
-> **裁定覆盖（2026-12-27）**：旧 URL/旧 GUID/旧筛选**不做 301**，公开页只用新规范地址；**不迁移 Giscus 旧评论**（不新增 `CommentTerm`）；slug 由 **DeepSeek API** 生成/回填（需 `DEEPSEEK_API_KEY`）；原始 IP 长期保留（与事件同周期 730 天，A08/A09）；离线 IP 地理统计需做；**不接入 Search Console/Bing/百度自动数据**；**不做发布前备份**；迁移回填后收紧 NOT NULL/唯一约束，不保证旧版本回滚；SSR 采用 Node 服务（先 256 MB），主题 Cookie 水合、SSR 内部只读接口/限流按建议执行；沿用现有 `v*` tag 发布流程。
-> 本文是方案评审稿，不含实现代码。涉及合规的表述是工程建议，不构成法律意见。
+> **裁定覆盖（2026-12-27）**：旧 URL/旧 GUID/旧筛选**不做 301**，公开页只用新规范地址；**不迁移 Giscus 旧评论**（不新增 `CommentTerm`）；slug 由 **DeepSeek API** 生成/回填（需 `DEEPSEEK_API_KEY`）；原始 IP 长期保留（与事件同周期 730 天，A08/A09）；离线 IP 地理统计需做；**不接入 Search Console/Bing/百度自动数据**；**不做发布前备份**；迁移回填后收紧 NOT NULL/唯一约束，不保证旧版本回滚；SSR 采用 Node 服务（先 256 MB），主题 Cookie 水合、SSR 内部只读接口/限流按建议执行；沿用现有 `v*` tag 发布流程。正文中旧 URL 301、`SlugHistory`/`CommentTerm`/Giscus 迁移、发布前备份、原始 IP 30 天清空等评审期默认值均已被本节裁定覆盖。
+> 本文最初是方案评审稿，不含实现代码；现已按裁定实施（见文首状态）。涉及合规的表述是工程建议，不构成法律意见。
 
 ## 0. 结论先行
 
 1. **埋点越早越好，历史无法补造**。第一期先落事件表 + 采集接口 + 前端 SDK + 隐私基线；流量图表等数据积累后再上。不要用第三方统计，沿用现有 PostgreSQL / Redis / 限流 / 缓存 / 权限体系。
 2. **SEO 的根因不是“少了几个 meta”，而是当前 SPA 对任何公开路径都只返回同一个空壳 `index.html`（HTTP 200）**，标题/正文/描述都由 JS 运行时才出现。社交预览爬虫和弱 JS 搜索引擎拿不到内容，未知路径还是“软 404”。元数据、sitemap 都要建立在这个事实之上考虑。
 3. **推荐公开页运行时 SSR（Vite SSR，Node 服务），后台/登录继续 SPA**。理由：保留现有 Vue、路由、主题和页面模型，避免 Nuxt 重写；对百度、IM 分享、无 JS 爬虫都能给出真实 HTML，并且能在服务端做真正的 301/404。纯客户端 head 更新只能算过渡。若确定放弃百度/非 JS 抓取且能接受发布后重建，可退而求其次做预渲染，见 §3.3。
-4. **URL 从 GUID 切到 slug 必须与“服务端 301 + SSR”在同一发布窗口上线**；否则会同时产生重复内容、旧链无 301、评论丢失。**特别注意：Giscus 目前用 `data-mapping="pathname"` + `data-strict="0"`，文章路径从 `/post/{guid}` 变到 `/post/{slug}` 后旧评论不会自动对应**。必须先（上线前）在测试仓库验证评论映射方案并回填 `CommentTerm`，再在切换窗口同时完成 SSR/301、链接切换与 Giscus 新映射（§3.2.4、§3.7）。
-5. **slug 覆盖文章、分类、标签**；专栏已有 slug。URL 使用 `https://www.kkynet.site/post/{slug}` 形式（无尾斜杠、小写、连字符），旧 GUID、旧 slug、带查询的筛选 URL 由服务端 301 到规范地址。
+4. **URL 从 GUID 切到 slug 必须与“服务端 301 + SSR”在同一发布窗口上线**；否则会同时产生重复内容、旧链无 301、评论丢失。**特别注意：Giscus 目前用 `data-mapping="pathname"` + `data-strict="0"`，文章路径从 `/post/{guid}` 变到 `/post/{slug}` 后旧评论不会自动对应**。必须先（上线前）在测试仓库验证评论映射方案并回填 `CommentTerm`，再在切换窗口同时完成 SSR/301、链接切换与 Giscus 新映射（§3.2.4、§3.7）。**（已由裁定覆盖：不做旧 URL 301，旧 GUID/旧筛选按失效处理；不迁移 Giscus 旧评论、不新增 `CommentTerm`。）**
+5. **slug 覆盖文章、分类、标签**；专栏已有 slug。URL 使用 `https://www.kkynet.site/post/{slug}` 形式（无尾斜杠、小写、连字符），旧 GUID、旧 slug、带查询的筛选 URL 设计时由服务端 301 到规范地址（**最终裁定不做旧 URL 301，旧地址按失效处理**）。
 6. **站点级 SEO 配置与文章级 SEO 字段**：规范域名用配置 `Site:PublicBaseUrl`（.env 为 `SITE_PUBLIC_BASE_URL`，映射到 `Site__PublicBaseUrl`）；站点描述/默认分享图/站长验证码放 `SiteConfig`；文章增加 `Slug`、`SeoTitle`、`MetaDescription`（以及可选 OG 图）、`CommentTerm` 与 `SlugHistory`。
 7. **sitemap / robots / RSS 由 WebApi 动态生成**（发布/修改/删除/改 slug 时主动失效缓存，短 TTL 兜底；不宣称“即时”到绕过缓存），Nginx 对外暴露；不依赖已下线的 sitemap ping，交给 Google Search Console / Bing Webmaster / 百度站长平台提交与观察。
-8. **IP 记录要做，但按最小化原则**：原始 IP 保留 30 天后清空，**不另存长期 IP 哈希**；有 Cookie 的访客用第一方匿名 `VisitorId`（180 天，已披露），无 Cookie 的用按日派生 ID（不跨日关联，但原始 IP 在 30 天内仍可关联）；后台默认脱敏展示，完整 IP 仅安全页签（30 天内、AdminOnly）可见；不导出、不写入应用日志/第三方（现有 Nginx 访问日志的保留与访问另按运维策略管理）。做隐私政策页与可执行的退出机制（`blog_optout` Cookie + 客户端标记，服务端拒收）。
+8. **IP 记录要做，但按最小化原则**：原始 IP 保留 30 天后清空（**最终裁定 A08/A09 改为与事件同周期 730 天保留**），**不另存长期 IP 哈希**；有 Cookie 的访客用第一方匿名 `VisitorId`（180 天，已披露），无 Cookie 的用按日派生 ID（不跨日关联，但原始 IP 在保留期内仍可关联）；后台默认脱敏展示，完整 IP 仅安全页签（AdminOnly）可见；不导出、不写入应用日志/第三方（现有 Nginx 访问日志的保留与访问另按运维策略管理）。做隐私政策页与可执行的退出机制（`blog_optout` Cookie + 客户端标记，服务端拒收）。
 
 ---
 
 ## 1. 现状与问题清单
 
-### 1.1 当前事实（基于代码核对）
+> 以下为改造前（v0.6.0 / `main @ edf78b2`，2026-12-27）的现状与问题清单，保留为设计依据；阶段二实施后的状态见文首、[阶段二交付说明](./阶段二交付说明.md) 与 [部署手册](./部署手册.md)。
+
+### 1.1 改造前事实（基于代码核对，2026-12-27）
 
 **前端形态**
 
@@ -110,21 +114,23 @@
 
 #### 2.2.2 服务端事件（不走匿名采集接口）
 
-- 登录成功/失败、注销、改密、停用账号、第三方登录：Phase 3 用独立 `SecurityEvents`（字段/保留见关联文档 §4.9），记录时间、事件类型、账号 Id（不存邮箱/密码）、原始 IP（30 天后置空）、简要结果；不记录密码/token。匿名访问事件与安全/审计事件分表。
+- 登录成功/失败、注销、改密、停用账号、第三方登录：Phase 3 用独立 `SecurityEvents`（字段/保留见关联文档 §4.9），记录时间、事件类型、账号 Id（不存邮箱/密码）、原始 IP（按 A08 与事件同周期保留）、简要结果；不记录密码/token。匿名访问事件与安全/审计事件分表。
 - 发布/下线/删除/修改 slug/修改 SEO 字段等管理操作，可另建 `AuditLogs` 记录 `actorUserId`、动作、目标、变更摘要；它回答“数据对象何时被谁改过”，不同于流量统计。
 - 运维/SEO 状态：WebApi 中间件聚合 `RequestMetrics`（状态码/耗时，无 IP），SSR 上报 `SeoRouteEvents`（301/404/410 路径，无 IP）；这些都按关联文档 §4.9 设计，**不能**塞进匿名 `AnalyticsEvents`，也不阻塞埋点首期。
 
+> 实施结果（v0.7.0）：前端 SDK 已上报前 6 个客户端事件（`page_view`/`page_leave`/`search_submit`/`search_result_click`/`post_click`/`outbound_click`）；`web_vitals` 仅保留在后端白名单，SDK 未上报，`code_copy`/`share_click` 未实现（B17 后置）。服务端安全/审计事件（`SecurityEvents`/`AuditLogs`/`RequestMetrics`/`SeoRouteEvents`）均未实现（B16，Phase 3）。
+
 #### 2.2.3 与 `ViewCount` 的关系
 
-- 公开 `ViewCount` 的写入方切换见关联文档 §3.5，由独立 PR `feat/viewcount-cutover` 在采集稳定并完成对账后执行。原则：**不再由 GET 详情接口自增**；由事件链路根据去重后的 `page_view` 物化/更新，或由周期任务汇总回写；同一时刻只能有一个写入方；更新后要处理 `PostDetail`/`SiteStats` 缓存。
-- **SSR/爬虫读取必须不计数**：切换后公开 GET 只读；SSR 上线安排在 cutover 之后。如果 SSR 必须先于 cutover，则必须新增匿名只读文章接口供 SSR 使用，绝不能调用当前会计数的 `GET /api/posts/{id}`，也不能用需要登录的 `/readonly`。验收用“SSR/curl 请求文章 N 次，`ViewCount` 不变”证明。
+- 公开 `ViewCount` 的写入方切换见关联文档 §3.5（**已实施，随 `v0.7.0` 发布**：公开 GET 已只读，`Posts.ViewCount` 由 `PostViewCountMaterializer` 按非机器人 `page_view`+`post` 事件周期物化；原计划独立 PR `feat/viewcount-cutover` 最终随阶段二 PR #83 一并交付，契约见 [分析后端接口契约](./分析后端接口契约.md) §4）。原则：**不再由 GET 详情接口自增**；由事件链路根据去重后的 `page_view` 物化/更新，或由周期任务汇总回写；同一时刻只能有一个写入方；更新后要处理 `PostDetail`/`SiteStats` 缓存。
+- **SSR/爬虫读取必须不计数**：切换后公开 GET 只读；SSR 上线安排在 cutover 之后。如果 SSR 必须先于 cutover，则必须新增匿名只读文章接口供 SSR 使用，绝不能调用当前会计数的 `GET /api/posts/{id}`，也不能用需要登录的 `/readonly`。验收用“SSR/curl 请求文章 N 次，`ViewCount` 不变”证明。（**实际两者同批交付：公开 GET 均已只读，SSR 调用 `by-slug` 等只读接口，并用 `X-SSR-Internal-Token` 豁免限流。**）
 - 统计后台使用“打开次数/有效阅读”等定义，不与旧的 `ViewCount` 混算。切换 PR 必须在 PR 描述中写清口径变化、历史基线保留与缓存处理。
 
 ### 2.3 数据模型
 
 #### 2.3.1 `AnalyticsEvents`（以追加写为主）
 
-正常只 INSERT；仅隐私清理（置空原始 IP/UA）和保留期到期清理会 UPDATE/DELETE，除此之外不修改事件（与关联文档 §3.1 一致）。
+正常只 INSERT；仅保留期到期清理会按批 DELETE 事件（原始 IP 随行删除），除此之外不修改事件（与关联文档 §3.1 一致）。
 
 | 字段 | 类型 | 说明 |
 |---|---|---|
@@ -148,7 +154,7 @@
 | `UtmSource` / `UtmMedium` / `UtmCampaign` / `UtmTerm` / `UtmContent` | varchar(100)，可空 | 活动归因；过滤长度与字符 |
 | `DeviceType` / `Browser` / `Os` | varchar(40) | 服务端解析 UA 后写入；**不长期存完整 UA**（如需排障，原始 UA 放短期字段/日志，7–30 天清理） |
 | `IsBot` | bool | 服务端判定；默认统计排除 |
-| `IpAddress` | inet，可空 | 原始 IP，仅保留 30 天，之后置空（清理任务）；**不另存长期 IP 哈希** |
+| `IpAddress` | inet，可空 | 原始 IP，与事件同周期保留 730 天、随事件删除一并删除（最终裁定 A08/A09；设计初稿曾为 30 天置空）；**不另存长期 IP 哈希** |
 | `Country` / `Region` / `City` | varchar(100)，可空（可选） | 离线 IP 库解析的城市级信息；不接在线 API |
 | `DwellMs` | int，可空 | `page_leave` 使用 |
 | `MaxScrollPercent` | smallint，可空 | 0–100，`page_leave` 使用 |
@@ -167,7 +173,7 @@
 保留与容量：
 
 - 原始事件保留 **730 天**（支持“最长 365 天区间 + 等长上一周期”的对比）；到期批量删除，避免长事务。
-- `IpAddress` 30 天后清空（**保留事件其余字段**）；可选把原始 UA 字段在 30 天后清空；不存长期 IP 哈希。
+- `IpAddress` 与事件同周期（730 天）保留，随事件删除一并删除（A08/A09 裁定；不单独做 30 天置空）；不存长期 IP 哈希。
 - 不做事件表分区/日聚合作为第一期；达到阈值（表行数、查询耗时）后再加。日聚合的 UV 不能跨日相加，见关联文档 §3.1。
 - 不建到 `Posts` 的外键（删除/软删不应级联删分析历史）；排行 JOIN 当前文章；被删文章显示“已删除”或从排行过滤，二者在产品上明确。
 
@@ -211,10 +217,12 @@
 
 - 后台“访问明细”（AdminOnly）：时间、路径、Target、来源、设备、浏览器、脱敏 IP、是否机器人；分页、按日期/路径/来源筛选。
 - 明细与图表使用同一 `AnalyticsEvents`；图表聚合逻辑见关联文档。
-- 默认 IP 脱敏规则：IPv4 保留前三段（`203.0.113.x`），IPv6 掩码到 `/48`；**唯一例外**是“安全”页签：管理员仅可在原始 IP 30 天保留期内查看完整值，该响应不缓存、不导出、不写应用日志。脱敏在应用层生成，原始值不进入图表缓存/CSV/日志。
+- 默认 IP 脱敏规则：IPv4 保留前三段（`203.0.113.x`），IPv6 掩码到 `/48`；**唯一例外**是“安全”页签：管理员仅可在原始 IP 保留期内（与事件同周期 730 天）查看完整值，该响应不缓存、不导出、不写应用日志。脱敏在应用层生成，原始值不进入图表缓存/CSV/日志。
 - 匿名事件不含账号标识；本站只有 Author/Admin 账号且登录态流量不在采集范围，因此不设 `UserId`、无按账号删除/注销的关联处理。若未来引入读者账号或需要识别登录读者，必须重新做隐私设计与同意流程，不能直接把账号塞进匿名事件。
 
 ### 2.4 采集 SDK（前端）
+
+> **实施结果（v0.7.0）**：实际目录为 `Blog.FrontEnd/src/utils/analytics/`，包含 `types.ts`、`transport.ts`、`tracker.ts`（而非设计稿的 `track.ts`）、`events.ts`、`lifecycle.ts`、`privacy.ts`、`ids.ts`、`dedupe.ts`、`metrics.ts`、`sanitize.ts`、`index.ts`；接线在 `src/entry-client.ts`。
 
 建议模块化（不引入第三方统计库）：
 
@@ -243,7 +251,7 @@
 
 ### 2.5 服务端采集接口
 
-- 端点：`POST /api/analytics/collect`（匿名；同源；不做 CORS 放开）。Nginx 的 `/api/` 已反代，无需新增路由；如需避免与通用写限流抢占，在 `RateLimit.Rules` 中**把 analytics 规则放在通用 `write` 规则之前**（中间件按顺序匹配第一个规则）。
+- 端点：`POST /api/analytics/collect`（匿名；同源；不做 CORS 放开）。Nginx 的 `/api/` 已反代，无需新增路由；如需避免与通用写限流抢占，在 `RateLimit.Rules` 中**把 analytics 规则放在通用 `write` 规则之前**（中间件按顺序匹配第一个规则）。已实现：规则名 `analytics`，`capacity=60, tokensPerSecond=2`，在 Production/Development 配置中均排在 `write` 之前。
 - 限流建议（按 IP）：`capacity=60, tokensPerSecond=2`（可调），失败返回现有 429 + 统一错误体；另配请求体上限（如 32 KB）和批量上限（如 20 条事件）。
 - 请求校验：
   - 只接受 JSON；`events` 非空、长度 ≤ 批量上限；每条 `eventType` 在白名单内；字段类型、长度、UUID 格式、枚举值逐项校验；
@@ -251,7 +259,7 @@
   - 同一请求内 `eventId` 重复只处理一次；数据库唯一冲突按幂等成功处理；
   - 单条坏事件不使整批失败？建议“整批校验 + 单条跳过并计数”，响应返回 `accepted`/`rejected` 计数，日志只记录内部计数与原因枚举，不打印请求体/IP 原文。
 - 服务端计算：时间（`OccurredAt`）、访客 Cookie 下发/读取、IP、UA 解析、bot、来源归类、搜索/点击关联等；覆盖客户端伪造的同名字段。无 Cookie 回退 ID 与访问地域等服务端字段不能由客户端提供。
-- 响应：`ApiResponse<{accepted:int,rejected:int}>`，200；校验失败 4001；超限 413/429；内部存储失败写错误日志并返回 5xxx（SDK 重试）。`Cache-Control: no-store`；不把“是否被识别为管理员”等内部信息返回给客户端。带 `blog_optout` Cookie 的请求直接拒绝（不写事件）。
+- 响应：`ApiResponse<{accepted:int,rejected:int}>`，200；校验失败 4001；超限 413/429；内部存储失败写错误日志并返回 5xxx（SDK 重试）。`Cache-Control: no-store`；不把“是否被识别为管理员”等内部信息返回给客户端。带 `blog_optout` Cookie 的请求直接按空结果返回（`{accepted:0,rejected:0}`，不写事件、不签发 Cookie）。
 - 退出/恢复端点：`POST /api/analytics/optout`（设 `blog_optout`、清 `blog_vid`、设 `Cache-Control: no-store`）、`POST /api/analytics/optin`；均为匿名同源、限流、无敏感返回；测试覆盖 Cookie 属性与恢复后重新采集。
 - 获得可信 IP：
   - 生产链路为 Caddy → Nginx → WebApi；Nginx 已用 `set_real_ip_from` / `real_ip_header` 解析，并以 `$remote_addr` 覆盖 `X-Forwarded-For`；WebApi 只应信任经 Nginx 传递的该值，**WebApi 端口不对外暴露**（compose 现状如此），绝不能直接接受任意公网客户端自带的 `X-Forwarded-For`。
@@ -268,10 +276,10 @@
 #### 2.6.1 IP 与地理
 
 - 采集：只从服务端连接/可信代理头取得；写入 `IpAddress`（原始值）；**不写 Serilog/应用日志**（异常日志若含 IP，需要脱敏过滤器）。
-- 保留：`IpAddress` 30 天（可按风险缩短），到期清零；**不另存长期 IP 哈希**。无 Cookie 时 `VisitorId` 用当日 HMAC(IP+UA+日期) 派生、按自然日变化；有 `blog_vid` 时使用匿名的 180 天 Cookie ID。注意：在原始 IP 的 30 天保留期内，IP 本身仍可能用于跨日关联（仅限访问统计/安全排查）；30 天后跨日可关联的只有 Cookie 访客 ID（统计 UV/回访所必需，已披露）。已有 Nginx/Docker 日志的保留由日志驱动/运维策略决定，需在部署文档中写明并限制访问。
+- 保留：`IpAddress` 与事件同周期保留 730 天（A08/A09 最终裁定；设计初稿的 30 天置空已被覆盖），随事件清理一并删除；**不另存长期 IP 哈希**。无 Cookie 时 `VisitorId` 用当日 HMAC(IP+UA+日期) 派生、按自然日变化；有 `blog_vid` 时使用匿名的 180 天 Cookie ID。注意：在原始 IP 保留期内，IP 本身仍可能用于跨日关联（仅限访问统计/安全排查）；事件到期删除后，跨日可关联的只有 Cookie 访客 ID（统计 UV/回访所必需，已披露）。已有 Nginx/Docker 日志的保留由日志驱动/运维策略决定，需在部署文档中写明并限制访问。
 - 地理：离线库（如 IP 库文件挂载，定期更新）解析省/市，不在请求路径调用第三方 API；库的许可证、体积、更新纳入审查。若不做地域，P2 相关图表与字段留空，不影响其余方案。
 - IP 的用途限定为：访问统计、来源/地域聚合、安全排查（异常/限流）；不用于广告、用户画像、跨站关联或出售。
-- 敏感度：IP 属于个人信息；最小化、目的限定、保留期、访问控制、隐私政策告知与退出机制要同时上线；涉及跨境/第三方时另评估。原始 IP 的 30 天保留、匿名 Cookie 及无 Cookie 回退都必须在隐私页明确说明，不用“哈希不可逆”淡化可关联性。
+- 敏感度：IP 属于个人信息；最小化、目的限定、保留期、访问控制、隐私政策告知与退出机制要同时上线；涉及跨境/第三方时另评估。原始 IP 的长期保留（与事件同周期 730 天）、匿名 Cookie 及无 Cookie 回退都必须在隐私页明确说明，不用“哈希不可逆”淡化可关联性。
 
 #### 2.6.2 UA 与来源归类
 
@@ -292,15 +300,15 @@
 - 新增公开“隐私说明/统计说明”页（如 `/privacy`），页脚入口（与现有备案信息并列）；说明：采集什么、为什么、存多久、如何退出、是否共享、Cookie 列表（`blog_vid`、`blog_optout` 的名称、用途、期限）、联系方式。文档更新时同步页面。
 - 欧盟/英国等访客若适用 ePrivacy/GDPR，统计 Cookie 可能要求事先同意：实现上预留同意状态（未同意不发送、不写 Cookie）；若网站主要面向中国访客，是否加同意横幅需按实际受众决定——**方案支持两种模式**，不能默认为“合规已解决”。中国 PIPL 下同样需要告知与最小化，按上文保留/退出机制执行。
 - 不接入 Google Analytics/百度统计/第三方像素；Giscus 自身是第三方 iframe（评论），若使用需在隐私页说明其会接收访问信息；不把 Giscus 数据当作本站第一方统计。
-- 安全：采集接口限流/体积上限；后台接口 AdminOnly；Cookie HttpOnly/Secure/SameSite（`blog_optout` 可由服务端设置/清除）；回退派生密钥只存环境；数据库备份中的原始 IP 同样受 30 天清理策略约束（备份恢复时需补跑清理）；管理员访问明细操作可审计（Phase 3）。
-- 留存：事件 730 天、IP 原始值 30 天、原始 UA（若存）30 天、安全事件 180 天、审计日志建议 180–365 天；清理任务纳入运营检查清单。退出请求：设置 `blog_optout` 并清 `blog_vid`，停止后续采集；历史事件按保留期自然过期，立即删除通过隐私页联系方式由管理员按 `VisitorId` 受控清理（记录操作）。删除/退出流程写入隐私页。
+- 安全：采集接口限流/体积上限；后台接口 AdminOnly；Cookie HttpOnly/Secure/SameSite（`blog_optout` 可由服务端设置/清除）；回退派生密钥只存环境；数据库备份中的原始 IP 同样受 730 天保留期清理约束（备份恢复时需补跑清理）；管理员访问明细操作可审计（Phase 3）。
+- 留存：事件 730 天、IP 原始值与事件同周期（随事件删除）、安全事件 180 天、审计日志建议 180–365 天；清理任务纳入运营检查清单。退出请求：设置 `blog_optout` 并清 `blog_vid`，停止后续采集；历史事件按保留期自然过期，立即删除通过隐私页联系方式由管理员按 `VisitorId` 受控清理（记录操作）。删除/退出流程写入隐私页。
 - 不做：跨站 cookie 同步、指纹、广告标识、把 IP 明文展示给非管理员或导出、把搜索词/路径原文发到第三方；不存长期 IP 哈希或跨站身份关联。
 
 ### 2.7 数据质量与测试
 
 - 事件目录/字段与 SDK 类型双向一致（编译期 + 校验白名单测试）；新增事件必须有对应测试。
 - 关键测试集：`page_view`/`page_leave` 状态机（路由切换、刷新、bfcache、后台标签页）、30 秒同路径去重、管理员/登录用户排除、DNT/GPC、退出/恢复（本地标记 + Cookie + 服务端拒收）、批量重试、搜索只报一次并按 `searchId` 关联、SSR/预渲染不发送。
-- 服务端集成测试：角色矩阵（匿名可采集、后台必须 Admin）、限流规则顺序、幂等、校验错误、Cookie 属性与退出、IP 提取在可信/不可信头下的行为、会话按 30 分钟事件间隔计算（无 Session Cookie）、存储失败、过期清理与 IP 30 天置空。
+- 服务端集成测试：角色矩阵（匿名可采集、后台必须 Admin）、限流规则顺序、幂等、校验错误、Cookie 属性与退出、IP 提取在可信/不可信头下的行为、会话按 30 分钟事件间隔计算（无 Session Cookie）、存储失败、超过 730 天的事件连同原始 IP 一并删除（`AnalyticsRetentionTests`）。
 - 数据对账：上线首周每天对比 Nginx 请求数、`page_view` 数、bot 比例与 4xx/5xx；结果记录在运营文档。不追求绝对精确，追求可解释。
 - 验收门槛（就埋点而言）：匿名可采集且被限流保护；后台能按时间/路径查看访问明细；管理员访问不污染；无 IP 明文进入日志/导出（安全页签例外符合 §2.6.3）；保留/退出链路可验证；README/隐私页说明清楚；SSR/爬虫不产生事件、不触发 ViewCount。
 
@@ -348,12 +356,14 @@
 
 #### 3.2.2 数据模型与接口
 
+> **实际实现（v0.7.0）**：Post/Category/Tag 均已有 `Slug`（数据库 NOT NULL + 过滤唯一索引，长度上限 200，未收紧为建议的 120）与 `SeoTitle`/`MetaDescription`/`OgImage`；**未新增** `SlugHistory`、`CommentTerm`（A03/A05 裁定不做旧 URL 301 与旧评论迁移）；未实现 `/api/seo/resolve`、`/api/posts/slug/{slug}`、`/api/collections/resolve/{slug}`。公开按 slug 读取接口为 `GET /api/posts/by-slug/{slug}`、`GET /api/categories/by-slug/{slug}`、`GET /api/tags/by-slug/{slug}`，专栏沿用 `GET /api/collections/{slug}`；SSR 带 `X-SSR-Internal-Token` 调用只读接口并按自身路由规则返回 301/404。以下为设计记录。
+
 - `Post` 新增 `Slug`（**先保持可空**）、`SeoTitle`（可空）、`MetaDescription`（可空）、`OgImage`（可空，仅允许本站媒体地址，复用 `MediaPath` 校验）、`CommentTerm`（可空，见 §3.2.4）。新增字段遵循 `FieldLimits`、`Update` 方法与乐观锁模式。应用层保证新/改文章必须有合法 slug；是否把数据库列收紧为 NOT NULL 放到“不再需要回滚到未支持 slug 的旧镜像”之后（见下文迁移策略）。
 - `Category`、`Tag` 新增 `Slug`（唯一过滤索引，软删除过滤方式与现有索引一致；同样先可空、由应用层保证已发布/公开项有值）；`Collection` 保留现有 `Slug`（现有数据也纳入 history 体系）。
 - 新增 `SlugHistory`：`Id`、`EntityType`（post/collection/category/tag）、`EntityId`、`OldSlug`、`CreatedAt`；唯一 `(EntityType, OldSlug)`；slug 变更时写入旧值（同事务）。解析旧 slug 时查 history 并 301 到当前 slug（**四类实体都适用**）；同 slug 若同时被其他实体占用则拒绝。可加 `RedirectStatusCode` 便于以后 410；第一期统一 301。
 - DTO/接口：
   - `PostCardDto` / `PostDetailDto` 增加 `slug`（公开卡片/详情都需要）；`CategoryDto` / `TagDto` 增加 `slug`；后台编辑 DTO 增加 SEO 字段与可写 `slug`。类型、缓存键、缓存失效点同步更新。
-  - 公开查询：文章 `GET /api/posts/slug/{slug}`（或 `GET /api/posts/resolve/{key}`，同时接受 id/slug，返回规范 slug 与重定向信息）；保留现有 `GET /api/posts/{id:guid}` 供后台/旧客户端；新增分类/标签按 slug 查询；`GET /api/collections/resolve/{slug}` 等。建议做一个只读的 `GET /api/seo/resolve?path=/post/...` 供 SSR 统一判定：返回目标类型、实体、规范路径、301/404/410 标记；SSR 再调用对应的公开数据接口取内容，避免 SSR 自己复制业务规则。
+  - 公开查询：文章 `GET /api/posts/slug/{slug}`（或 `GET /api/posts/resolve/{key}`，同时接受 id/slug，返回规范 slug 与重定向信息）；保留现有 `GET /api/posts/{id:guid}` 供后台/旧客户端；新增分类/标签按 slug 查询；`GET /api/collections/resolve/{slug}` 等。建议做一个只读的 `GET /api/seo/resolve?path=/post/...` 供 SSR 统一判定：返回目标类型、实体、规范路径、301/404/410 标记；SSR 再调用对应的公开数据接口取内容，避免 SSR 自己复制业务规则。（实际实现如上：`by-slug` 接口，未实现 resolve 接口。）
   - **只读与限流**：所有供 SSR/爬取使用的公开读取接口必须不计数（不写 `ViewCount`、不写分析事件）；在 `feat/viewcount-cutover` 完成前，SSR 不能使用旧计数 GET，需先提供匿名只读文章接口（不能复用需要登录的 `/readonly`）。SSR Node 对 WebApi 的内部调用来自同一容器 IP，现有按 IP 限流会共享桶（搜索 20/2s、默认 120/20s 等）：要么为 SSR 提供仅内网可达、带服务令牌的独立接口/限流桶（更高配额或豁免），要么在 WebApi 明确识别可信的内部来源并施加单独限额；**不要**把公网 `X-Forwarded-For` 直接透传给 SSR 调用，也不要让 SSR 突发抓取把 429 传成整站 5xx。
   - 后台创建/更新文章、分类、标签的请求体增加 `slug`/SEO 字段；字段长度、字符集、冲突错误码（`DuplicateResource`）与现有服务风格一致；更新 slug 时同一事务写 history、清缓存。
   - 导入兼容（front matter）：现状 `buildImportPlan` 中 `description` 是 `summary` 的 fallback（`summary > description > excerpt`）；新增 `MetaDescription` 后要明确：`summary` → `Summary`，`description` **同时**作为 `MetaDescription` 的优先来源，并在 `summary` 缺失时保留对 `Summary` 的旧 fallback（不破坏旧文件）；新增 `slug` / `seoTitle` / `ogImage` 的解析与校验（冲突/非法时提示并回退自动生成，不静默覆盖用户值），更新 `PostEditor` 的 front matter 说明、导入预览与 `markdownImport.test.ts`。
@@ -369,6 +379,8 @@
 
 #### 3.2.3 旧 URL 与兼容
 
+> **实施结果（按 A03/A05 裁定）**：旧 GUID、旧 slug、旧筛选 query 不做 301，统一按失效处理（SSR 对旧 GUID/未知路径返回 404）；没有 `SlugHistory`。仅保留大小写/尾斜杠、`/index.html` 等规范化 301。以下为设计记录。
+
 - `/post/{guid}`（已发布文章）→ 301 `/post/{slug}`；GUID 不再作为 canonical；API 保留 ID 查询供后台。
 - `/post/{old-slug}` → 301 `/post/{current-slug}`；同理 `/collections/{old-slug}`、`/categories/{old-slug}`、`/tags/{old-slug}` 都 301 到当前 slug（`SlugHistory` 覆盖四类实体）；循环/链式子重定向合并（直接到最终地址）。
 - `/posts?categoryId=...`（仅该参数，可带 page）→ 301 `/categories/{slug}?page=N`；`/posts?tagId=...` 同理；多个筛选组合 → 301 到 `/posts` 或保留最具体的一个，避免无限组合。搜索关键词不重定向，设置 noindex。
@@ -376,6 +388,8 @@
 - 回滚兼容：SPA 路由在 SSR 上线前就支持 slug 与 GUID 两种解析；即使 SSR 临时回滚到 SPA，slug 链接仍可用（只是没有服务端 301 与 SSR HTML）。**不要先切链接再等 SSR 上线。** SSR/公开读接口只读（不计数）是前提，见 §3.2.2 与关联文档 §3.5。
 
 #### 3.2.4 Giscus 评论映射（阻塞项）
+
+> **实施结果（按 A05 裁定）**：不迁移 Giscus 旧评论、不新增 `CommentTerm`；Giscus 仍按 pathname 映射，新 URL 会建立新 Discussion。设计时的验证门禁与迁移方案保留如下作为决策记录。
 
 - 现状：`GiscusComments.vue` 固定 `data-mapping="pathname"` + `data-strict="0"`；两个主题都在文章详情底部加载。路径变化后，按新 pathname 找不到原 Discussion，旧评论不会显示。
 - **验证门禁（上线前完成，不得省略）**：在测试仓库/测试文章上验证以下内容，并写入运行手册：`specific` + 旧 term 能否匹配原 Discussion；`data-strict=0` 时前缀相似标题是否会误匹配；`data-strict=1` 时 Giscus 依赖标题哈希/正文匹配，旧 Discussion 没有该哈希，可能无法接回（必须实测）；无评论文章、已迁移文章、特殊字符/中文标题。
@@ -407,6 +421,8 @@
 Nuxt 迁移不在推荐路径：现有主题运行时、页面模型、路由/守卫、编辑器与后台耦合较深，整体重写成本高、回归面大；Vite SSR 可复用现有组件与路由，增量改造更可控。
 
 #### 3.3.3 推荐架构（Vite SSR）
+
+> **实施结果（v0.7.0）**：已按此推荐架构落地 Vite SSR（Node 24，256 MB 上限）与 `ssr` 服务；Nginx 按公开页→SSR、后台/登录→SPA（noindex）、`/api` 与 SEO 端点→WebApi 分流。与设计的差异：未做旧 URL 301（按 A03 统一按失效/404），未实现 `/api/seo/resolve`；主题 Cookie 水合、每请求 router/Pinia/head 与 `X-SSR-Internal-Token` 已实现。当前拓扑见 [部署手册](./部署手册.md) §1。
 
 ```
 浏览器/爬虫
@@ -451,7 +467,7 @@ Nginx
   5. **浏览器 API、主题与 hydration**：主题/模式目前只存 `localStorage`，SSR 固定渲染默认主题、客户端却可能切换到另一套 shell/页面组件——这会造成 hydration mismatch（不只是“flash 可接受”），必须处理。二选一：把主题/模式改存为本站可读的第一方 Cookie，SSR 按同一 Cookie 渲染，并按主题变体缓存/或不对非默认主题缓存；或 SSR 只渲染与主题无关的外层/内容、主题部分在客户端接管（需验证 SEO 与体验代价）。同时 `index.html` 主题内联脚本、`GiscusComments` 的 `MutationObserver`、`typewriter` 指令的 `window`、`scrollBehavior`、`progress.ts` 定时器、搜索快捷键等都要守卫或仅客户端执行。验收必须包含“无 hydration mismatch 警告/无首屏替换闪烁”。
   6. **安全与 Markdown**：`src/utils/markdown.ts` 依赖浏览器版 `DOMPurify`，SSR 需改为服务端可用方案（如 `isomorphic-dompurify` + jsdom）并确保 KaTeX/highlight.js 在 Node 环境可用；或在写入/更新文章时做一次服务端净化并存储，客户端仍保留防线。**不能**为了 SSR 跳过净化；JSON-LD、meta、属性全部做 HTML 转义；测试恶意 Markdown 样例在客户端/服务端结果一致。
   7. **标题/meta 单一来源**：移除 `PostDetailView` 直接写 `document.title`、路由 `afterEach` 的强制标题写入与其他页面各自的标题逻辑；引入真正的 head 管理器（推荐 `@unhead/vue`，SSR/客户端通用）统一管理 title、description、canonical、robots、OG/Twitter、JSON-LD；保留 `formatDocumentTitle` 纯函数并更新其测试；服务端 head 与客户端 hydrate 使用同一份页面数据，确保路由切换清理旧 JSON-LD、不重复注入。
-  8. **HTTP 状态与重定向**：SSR 根据 `GET /api/seo/resolve` 与数据结果返回 200/301/404/410/5xx；旧 GUID/旧 slug/大小写/尾斜杠统一在 SSR 301；Nginx 不再吞掉状态码；`/index.html` 301 到 `/`。设置响应头 `Content-Type: text/html; charset=utf-8`、规范 URL、必要时 `Link: <canonical>; rel=canonical`（作为补充）。
+  8. **HTTP 状态与重定向**：SSR 根据 `GET /api/seo/resolve` 与数据结果返回 200/301/404/410/5xx；旧 GUID/旧 slug/大小写/尾斜杠统一在 SSR 301；Nginx 不再吞掉状态码；`/index.html` 301 到 `/`。设置响应头 `Content-Type: text/html; charset=utf-8`、规范 URL、必要时 `Link: <canonical>; rel=canonical`（作为补充）。（实际实现：未使用 `/api/seo/resolve`；旧 GUID/旧 slug 返回 404，大小写/尾斜杠与 `/index.html` 做规范化 301。）
   9. **缓存与登录态**：公开 SSR 无用户个性化；不要把 Cookie 中的登录态带入 SSR 或做个性化缓存；后台会话只在 SPA 中。搜索页不缓存或短缓存。主题 Cookie 缓存按 §3.3.3 Nginx 部分处理。
   10. **构建/部署/回滚**：CI 加 SSR 构建、Node SSR 冒烟测试（首页/文章/404/301/不渲染后台/搜索 noindex）、镜像与部署步骤；Compose/Nginx/部署脚本/`.env` 升级见 §3.3.4；预发/生产验证；保留 Nginx 一键回退 SPA 的能力（同时 noindex 临时策略与告警）。
   11. **SSR 与计数隔离**：SSR 渲染/爬虫/预览/重试读取都不能触发 `ViewCount` 或 `page_view`；服务端渲染阶段不初始化分析 SDK；验收用 SSR 请求 N 次后计数器不变与事件表无新增证明。
@@ -463,11 +479,13 @@ Nginx
 
 #### 3.3.4 配置、部署与回滚变更清单
 
-当前部署链路的约束：`docker-compose.yml` 只有 `webapi`/`nginx`/`pgsql`/`redis`；`docker-compose.prod.yml` 只覆盖 `WEBAPI_IMAGE`/`NGINX_IMAGE`；`deploy.sh` 的 `write_env()` 只在首次 `init` 生成 `.env`（已有服务器 `.env` 不会自动补新变量），`update` 只拉取/断言 webapi/nginx；`cmd_https` 生成的 Caddyfile 只有单个 `$domain`，没有 apex→www 规则；CI 只同步 compose 与 deploy.sh。SSR 与新统计/SEO 配置必须把下面这些落到实际脚本里，不能只写在文档：
+> **实施结果（v0.7.0）**：下列 SSR/配置/部署清单已在阶段二落地（`ssr` 服务、三镜像、`deploy.sh` 生成/校验 `SSR_INTERNAL_TOKEN`、Caddy 裸域→www、CI SSR 构建/冒烟与 `-ssr` 发布）；实际运维步骤见 [部署手册](./部署手册.md) 与 [tools/deploy/README.md](../tools/deploy/README.md)。以下为设计时的变更清单（“改造前约束”为 v0.6.0 状态）：
+
+改造前（v0.6.0）部署链路的约束：`docker-compose.yml` 只有 `webapi`/`nginx`/`pgsql`/`redis`；`docker-compose.prod.yml` 只覆盖 `WEBAPI_IMAGE`/`NGINX_IMAGE`；`deploy.sh` 的 `write_env()` 只在首次 `init` 生成 `.env`（已有服务器 `.env` 不会自动补新变量），`update` 只拉取/断言 webapi/nginx；`cmd_https` 生成的 Caddyfile 只有单个 `$domain`，没有 apex→www 规则；CI 只同步 compose 与 deploy.sh。SSR 与新统计/SEO 配置必须把下面这些落到实际脚本里，不能只写在文档：
 
 - **变量命名与来源（统一）**：
-  - `.env`/`.env.example`：`SITE_PUBLIC_BASE_URL`（生产必须是 `https://www.kkynet.site`，开发可用 `http://localhost:8080`）、`ANALYTICS_VISITOR_HASH_SECRET`（≥32 字节随机值，仅回退访客派生用）、`SSR_IMAGE`（生产 GHCR 镜像）、可选的 `ANALYTICS_ENABLED`/`SEO_ENABLED`。
-  - compose 映射：WebApi 环境 `Site__PublicBaseUrl=${SITE_PUBLIC_BASE_URL:?}`、`Analytics__VisitorHashSecret=${...:?}`；SSR 服务 `SSR_API_BASE=http://webapi:8080`、`SITE_PUBLIC_BASE_URL=${SITE_PUBLIC_BASE_URL:?}`；Node 不需要 JWT/数据库凭据。任何“缺失时静默用 localhost/弱默认值”都不允许；**生产缺关键变量应启动失败**（或明确禁用相关功能并在后台告警，二选一并写入 README）。
+  - `.env`/`.env.example`：`SITE_PUBLIC_BASE_URL`（生产必须是 `https://www.kkynet.site`，开发可用 `http://localhost:8080`）、`ANALYTICS_VISITOR_HASH_SECRET`（≥32 字节随机值，仅回退访客派生用）、`SSR_INTERNAL_TOKEN`（SSR→WebApi 内部只读令牌，`deploy.sh init/update` 自动生成）、`DEEPSEEK_API_KEY`/`DEEPSEEK_BASE_URL`/`DEEPSEEK_MODEL`（slug 生成/回填，可缺省走确定性 fallback）、`SSR_IMAGE`/`WEBAPI_IMAGE`/`NGINX_IMAGE`（生产 GHCR 镜像），可选 `SSR_API_TIMEOUT_MS`/`SSR_RENDER_TIMEOUT_MS`（默认 5000/15000）、`IP2REGION_DB_PATH`；前端构建期开关是 `VITE_ANALYTICS_ENABLED`（默认仅生产启用）。代码中不存在 `ANALYTICS_ENABLED`/`SEO_ENABLED` 服务端开关。
+  - compose 映射：WebApi 环境 `Site__PublicBaseUrl=${SITE_PUBLIC_BASE_URL:?}`、`Analytics__VisitorHashSecret=${ANALYTICS_VISITOR_HASH_SECRET:?}`、`Ssr__InternalToken=${SSR_INTERNAL_TOKEN:?}`；SSR 服务 `SSR_API_BASE=http://webapi:8080`、`SITE_PUBLIC_BASE_URL=${SITE_PUBLIC_BASE_URL:?}`、`SSR_INTERNAL_TOKEN=${SSR_INTERNAL_TOKEN:?}`；Node 不需要 JWT/数据库凭据。任何“缺失时静默用 localhost/弱默认值”都不允许；**生产 compose 用 `:?` 强制要求关键变量**（Analytics 密钥缺失时应用会生成随机临时密钥并告警）。
   - `write_env()` 增加新变量的生成/写入；已有 `.env` 要提供可重复执行的升级步骤（检测缺失→追加占位/生成随机密钥，绝不覆盖已有值）；把步骤写入 `tools/deploy/README.md`，并加入发布 checklist。
 - **Docker Compose / 镜像**：
   - 新增 `ssr` 服务（非 root、健康检查、内存上限、仅内网暴露）；`docker-compose.prod.yml` 增加 `SSR_IMAGE` 与 `pull_policy: missing`；生产必须用 GHCR 镜像，不在服务器构建。
@@ -510,7 +528,7 @@ Nginx
   - `SiteDescription`（默认描述，约 80–160 中文字符，建议长度上限 300 字符）；
   - `SiteDefaultOgImage`（本站媒体地址；校验沿用 `MediaPath` 白名单，空则用默认静态图）；
   - `SiteVerificationGoogle`、`SiteVerificationBing`、`SiteVerificationBaidu`（站长验证 meta 内容；空则不输出）；
-  - `SiteRssEnabled` 之类开关可后置；`Timezone` 可加在此处供 SEO/分析共用。
+  - `SiteRssEnabled` 之类开关可后置；时区最终由 `Analytics:Timezone` 提供（默认 `Asia/Shanghai`），未放入 `SiteConfig`。
 - `Post`：`SeoTitle`（可空，建议 ≤60 个中文字符的软限制；数据库上限留 200）、`MetaDescription`（可空，建议 80–160 中文字符；数据库上限留 300）、`OgImage`（可空，媒体白名单）、`CommentTerm`（见 §3.2.4）。缺省回退：标题 → 文章标题；描述 → 摘要/正文纯文本前约 120 字（去除 Markdown 标记与 HTML）；OG 图 → 封面 → 站点默认。
 - `Category`/`Tag`：slug 之外，描述可选（SEO 页需要）；标签页默认无描述，用模板生成。
 - 后台编辑必须支持预览：搜索结果片段预览（标题/描述/URL）与分享卡片预览（标题/描述/图），并提示缺省回退值与长度；修改 slug 影响旧链接的警告；保存走现有乐观锁。 
@@ -537,6 +555,8 @@ Nginx
 - 标题/描述长度：UI 给软提示，不对硬超限以外做强制截断；服务端存储完整值、展示时不做静默截断（避免后台与线上不一致）。
 
 #### 3.4.3 Head 管理器
+
+> **实施结果（v0.7.0）**：已采用 `@unhead/vue` 作为 SSR/客户端统一 head 管理器，head 与页面数据同源；手工 `document.title` 写入已移除。
 
 - 推荐 `@unhead/vue`（同时支持客户端与未来 SSR）或等价的 SSR 兼容 head 管理库；统一负责 `<title>`、`meta[name=description]`、`link[rel=canonical]`、`meta[name=robots]`、OG/Twitter、`script[type=application/ld+json]`。**SSR 输出与浏览器 hydrate 必须使用同一份 head 数据**；禁止客户端在 hydrate 后再改写 title/canonical/OG（会造成抓取与用户看到不一致），`index.html` 里的静态 `<title>` 仅作兜底。
 - 迁移时删除/替换所有手工写 `document.title` 的位置（`PostDetailView`、路由 afterEach 的默认标题逻辑需要区分“路由默认标题”和“页面数据标题”），确保路由切换时旧页面的 canonical/OG/JSON-LD 被移除，不累积重复标签。
@@ -572,6 +592,8 @@ Nginx
 - 没有 SSR 之前，这些预览通常只显示默认站点标题；**不要把仅客户端设置 OG 当作完成**。
 
 ### 3.5 sitemap、robots 与 RSS
+
+> **实施结果（v0.7.0）**：`GET /sitemap.xml`、`/robots.txt`、`/rss.xml` 已由 `SeoController` 提供，服务端缓存 TTL 10 分钟并在内容变更时主动失效；robots 允许 `/assets/` 与 `/api/files/`、禁止私密路径与其余 `/api`。不接 Search Console/Bing/百度自动数据。
 
 - 由 WebApi 新增公开端点，Nginx 精确匹配：
   - `GET /sitemap.xml`：`application/xml; charset=utf-8`，列出所有可索引且规范 200 的 URL：首页、`/posts`、`/archive`、`/collections`、各专栏、`/categories`、各分类、`/tags`、各标签、每篇已发布文章。`lastmod` 用 `UpdatedAt ?? PublishedAt`（ISO 8601 带时区）；分类/标签可取其最新文章更新时间；不包含搜索、分页（或按需）、登录/后台、空分类/标签、已删除/草稿。超过 5 万 URL 时上 sitemap index（当前规模不需要，但代码应能分页生成）。可选 `image:image` 扩展放封面。
@@ -614,6 +636,8 @@ Nginx
 
 ### 3.7 head、元数据与 slug 上线顺序（避免半成品）
 
+> **实施结果（按 A13 裁定）**：实际按“数据准备 → SSR → 链接/sitemap 切换”执行，旧 URL 301 与 Giscus 迁移已取消（A03/A05）。以下为设计记录。
+
 建议的依赖顺序：
 
 1. **数据模型与 API**（slug、history、SEO 字段、`CommentTerm`、站点 SEO 配置、slug 支持的路由解析；SPA 同时支持 id/slug）— 不改公开链接，仍可回滚。对应 expand/backfill 步骤与备份先完成。
@@ -635,7 +659,7 @@ Nginx
 ### 3.9 内容与编辑规范
 
 - 每篇文章有明确 slug（可读、稳定）、有描述（自动回退但鼓励填写）、有封面或默认分享图；长文标题/描述不堆关键词。
-- 标题层级、目录、代码块、公式、图片 alt 在编辑器与 Markdown 导入中保持；导入器的 front matter（当前支持 `title / summary / description / tags / category / cover / draft`，其中 `description` 当前是 `summary` 的 fallback）与 SEO 新字段的映射见 §3.2.2：`summary` → `Summary`，`description` → `MetaDescription` 并保留 `Summary` 的旧 fallback，新增 `slug`/`seoTitle`/`ogImage`；在导入预览与测试中固定这些优先级，避免导入丢失或误用 description。
+- 标题层级、目录、代码块、公式、图片 alt 在编辑器与 Markdown 导入中保持；导入器 front matter 已支持 `title / summary / description / tags / category / cover / draft` 以及 `slug`/`seoTitle`/`ogImage`（`buildImportPlan`）：`summary` → `Summary`，`description` → `MetaDescription` 并保留 `Summary` 的旧 fallback（`summary > description > excerpt`）；在导入预览与测试中固定这些优先级，避免导入丢失或误用 description。
 - 更新时间与发布日期：后台展示并允许更新；`lastmod` 以 `UpdatedAt ?? PublishedAt`；不要为了 SEO 伪造更新时间（无实际修改不改）。
 - 内链：新文章优先链接到同专栏/同主题旧文章，旧文章回链；收藏/系列通过专栏组织。不要为了 SEO 批量制造低质量链接。
 - 陈旧内容：`陈旧内容` 列表（关联文档）配合运营决定更新/合并/下线；不要为了“更新日期”无意义地改文。
@@ -644,6 +668,8 @@ Nginx
 - 不做关键词堆砌、隐藏文字、伪造结构化数据、购买外链、 doorway page；这些短期手段会被降权。
 
 ### 3.10 SEO 运营与数据后台
+
+> **实施结果（v0.7.0）**：后台 SEO 页签已上线站内完整度统计（含占位 slug）、sitemap 统计与站长平台入口；404/301 列表依赖的 `SeoRouteEvents` 与 GSC/Bing/百度自动数据未接入（B14/B16，Phase 3）。
 
 - 站点配置（`/admin/site`）新增 SEO 区块：站点描述、默认 OG 图、站长验证码、规范域名（只读展示，来自环境变量）、sitemap/RSS 链接与最近生成时间。字段修改走乐观锁、缓存失效与长度校验。
 - 文章编辑器 SEO 区（见 §3.4.1）与发布前提示：缺 slug/缺描述/缺封面/标题过长等；允许保存但列出待办，不强制阻塞发布（除非产品决定）。
@@ -657,11 +683,15 @@ Nginx
 
 ### 3.10.1 现有部署与回滚约束下的发布清单
 
+> **实施结果**：按 A03/A05/A10/A11 裁定，发布前备份与 Giscus 迁移/`CommentTerm` 回填均未做；旧 URL 只做规范化 301（大小写/尾斜杠、`/index.html`），旧 GUID/旧筛选返回 404。实际发布步骤与验收见 [部署手册](./部署手册.md)。
+
 - 发布前：`pg_dump`/云备份并抽验恢复（应用启动会自动迁移，仓库没有内置备份）；确认 `.env` 已补齐 `SITE_PUBLIC_BASE_URL`、`ANALYTICS_VISITOR_HASH_SECRET`、`SSR_IMAGE` 等新变量（已有服务器 `.env` 不会自动更新）；完成 Giscus 验证与 `CommentTerm` 回填；在预发验证 SSR 读取不计数、内部限流不误伤。
 - 发布：先 WebApi（migrations + 新只读/SEO 接口）→ SSR/Nginx 路由切换 → 前端链接/sitemap 生效；确认只有 `v*` tag 触发生产部署。
 - 发布后：`/api/version`、`/health`、SSR `/healthz`、关键公开页 curl（无 JS）、`/index.html` 301、未知路径 404、私有路径 noindex、robots/sitemap/RSS、Giscus 评论、事件入库、无 5xx 峰值；回滚计划：优先回退 SSR/Nginx，保留支持 slug 的 webapi；不要同时回退数据库迁移，避免旧镜像写 NOT NULL/新列失败（见 §3.2.2、§4.2）。
 
 ### 3.11 验收清单
+
+> 以下为设计时的验收清单，保留原样；A03/A05/A08 等裁定后的实际验收以 [阶段二交付说明](./阶段二交付说明.md) 为准（旧 URL 301、Giscus 迁移、`CommentTerm`、发布前备份等项已取消；原始 IP 与事件同周期 730 天保留）。
 
 **URL/重定向**
 - [ ] 每篇文章、分类、标签、专栏都有规范 slug；已发布文章无 slug 的为 0；slug 唯一、非法输入被拒绝、保留字不可用。
@@ -691,7 +721,7 @@ Nginx
 **埋点**
 - [ ] 匿名事件入库；管理员/作者与私密路径不计数；机器人标记有效；PV/UV 与 Nginx 日志抽样对账在预期范围。
 - [ ] SSR/预渲染不产生事件；客户端 hydrate 不重复计数；Cookie 属性正确；DNT/GPC/退出生效。
-- [ ] 访问明细 AdminOnly、IP 脱敏；30 天后原始 IP 清空；不存长期 IP 哈希；日志、缓存、CSV 中无明文 IP（安全页签的 30 天内完整 IP 例外符合 §2.6.3）；隐私页与页脚入口存在；退出/恢复后服务端拒收/恢复采集。
+- [ ] 访问明细 AdminOnly、默认脱敏；原始 IP 与事件同周期（730 天）保留并在事件清理时一并删除；不存长期 IP 哈希；日志、缓存、CSV 中无明文 IP（安全页签在保留期内的完整 IP 例外符合 §2.6.3）；隐私页与页脚入口存在；退出/恢复后服务端拒收/恢复采集。
 - [ ] 采集接口限流规则优先于通用 `write`；批量/畸形/超限请求的错误行为有测试；Redis 不可用时降级不影响页面。
 - [ ] 会话数由事件间隔计算（无 Session Cookie）；新/回访按 180 天窗口；搜索点击率按 `searchId` 关联；无 Cookie 回退按日派生且隐私说明一致。
 
@@ -701,6 +731,8 @@ Nginx
 - [ ] 部署演练：已有 `.env` 升级、新变量缺失时 fail-fast、SSR 镜像拉取/健康/回滚、Caddy apex→www、数据库备份恢复、tag 发布后版本一致性。
 
 ### 3.12 风险与对策
+
+> 以下为设计时的风险记录；A03/A05 后旧 URL 301、Giscus 评论迁移相关风险已按“接受旧评论/旧链接丢失”裁定处理。
 
 | 风险 | 影响 | 对策 |
 |---|---|---|
@@ -718,14 +750,14 @@ Nginx
 | 预渲染或 SPA 回退导致软 404 重现 | 被索引空壳 | Nginx 只为已知路由 fallback；未知路径 SSR 404；回退时临时 noindex + 告警 |
 | SEO 字段/自动摘要质量差 | 搜索摘要差 | 后台预览与回退规则、长度提示、人工填写优先；不自动编造内容 |
 | 爬虫/机器人导致分析数据失真 | 决策错误 | 服务端 bot 过滤、管理员排除、SSR 不发送、抽样对账 |
-| IP/隐私合规 | 信任与监管风险 | 原始 IP 30 天、不存长期 IP 哈希；Cookie 访客 ID 披露；按日回退；默认脱敏；可执行退出（Cookie+服务端拒收）；隐私页；合规审查 |
+| IP/隐私合规 | 信任与监管风险 | 原始 IP 与事件同周期 730 天保留（A08/A09）、不存长期 IP 哈希；Cookie 访客 ID 披露；按日回退；默认脱敏；可执行退出（Cookie+服务端拒收）；隐私页；合规审查 |
 | 站长平台数据接入复杂/配额 | SEO 看板延期 | 先以链接与人工检查为主；GSC API 放 Phase 3；标注数据来源与延迟 |
 | 依赖新增（SSR/head 库/IP 库）安全与许可 | 依赖漏洞/供应链风险（安全扫描作业只报告不阻断） | 锁版本、人工复核 npm audit/NuGet 报告、许可证审查；能不引入就不引入；先做纯函数/自建薄封装 |
 | Search Console API 能力误判 | SEO 看板延期/承诺不可兑现 | 性能数据自动拉取；索引覆盖/抓取错误人工或 URL Inspection 抽样；标注来源/延迟 |
 
 ### 3.13 待确认的决策
 
-> 以下仅为建议，最终以 [待决策事项](./待决策事项.md) 的裁定为准。
+> 以下为评审时的建议记录；2026-12-27 已裁定并随 `v0.7.0` 实施，最终以 [待决策事项](./待决策事项.md) 的裁定与 [分析后端接口契约](./分析后端接口契约.md) 为准。
 
 | 决策 | 建议 |
 |---|---|
@@ -739,7 +771,7 @@ Nginx
 | SSR 资源预算 | 先设 256 MB 上限、观察内存与延迟；必要时升配或加缓存 |
 | 访客/会话 | `blog_vid` 第一方匿名 Cookie（180 天）或当日回退 ID；不设会话 Cookie，会话按 30 分钟事件间隔计算；匿名事件不存 UserId |
 | 隐私同意模式 | 中国受众为主可先“隐私页 + 退出（`blog_optout` + 客户端标记，服务端拒收）+ DNT/GPC”；面向 EU/UK 或广告用途时加同意门控；上线前按实际业务审查 |
-| 原始 IP / 回退 | 原始 IP 30 天后置空；不存长期 IP 哈希；无 Cookie 访客按日派生 ID；完整 IP 仅安全页签 30 天内 AdminOnly 查看；隐私页披露 |
+| 原始 IP / 回退 | 原始 IP 与事件同周期 730 天保留（A08/A09）；不存长期 IP 哈希；无 Cookie 访客按日派生 ID；完整 IP 仅安全页签 AdminOnly 查看（保留期内）；隐私页披露 |
 | GSC/Baidu 数据接入 | 先用站长平台（Phase 1/2），GSC 性能 API 放 Phase 3；索引覆盖/抓取错误人工或 URL Inspection 抽样；不承诺从第一方数据得到关键词排名 |
 | 追踪范围 | 先不做第三方统计、不做指纹、不跟踪登录后后台行为（仅安全审计） |
 | 迁移/备份/回滚 | expand/backfill/contract；slug 先可空，NOT NULL 留到回滚窗口结束；发布前 pg_dump 并验证恢复；回滚优先仅回退 SSR/Nginx 并保留支持 slug 的 webapi |
@@ -752,6 +784,8 @@ Nginx
 
 两份文档统一使用 Phase 0–4 命名（前四阶段为主线，Phase 4 可选；见关联文档 §7）：
 
+> **实施状态（2026-12-28，随 `v0.7.0`）**：阶段二实际将 Phase 1–2 的范围合并随 `feat/stage2-analytics-seo`（PR #83）交付：SEO 数据层/SSR/slug 链接、第一方埋点与 `ViewCount` 周期物化、后台看板与 SEO/运维页签均已完成；Phase 3 的运维/安全数据源与 GSC 数据、字体/CWV 等可选功能未做（见 [阶段二交付说明](./阶段二交付说明.md) §6）。下表保留原分阶段设计。
+
 | 阶段 | 埋点/SEO 工作 | 数据分析/后台图表工作 | 依赖/说明 |
 |---|---|---|---|
 | **Phase 0（现在）** | 无阻塞项；可先做隐私页/robots/noindex 等独立小改；确定 Giscus 迁移方案与 SSR/预渲染决策；确认部署/备份/变量升级方案 | 后台“数据看板”骨架 + 内容存量图表（旧 ViewCount 标注） | 内容图表不依赖埋点；先交付可见价值 |
@@ -761,6 +795,8 @@ Nginx
 | **Phase 4（可选）** | 自动周报/提醒、崩溃/采集异常告警、更多自动内链建议 | 自动摘要报告、作者自助视图、操作审计可视化 | 不阻塞前三阶段 |
 
 ### 4.1 建议 PR 拆分（按依赖排序）
+
+> 以下为设计时的拆分建议；实际在 `feat/stage2-analytics-seo` 一次性合入（PR #83，`036dba5`），未按下列分支逐一拆分。
 
 1. `feat/analytics-foundation`：事件实体/迁移、采集接口、限流规则、客户端信息抽象、保留清理任务、只读接口、后端测试；`feat/web-analytics-sdk`：采集模块、路由/搜索/点击接入、隐私页与退出/恢复端点、前端单测；`feat/viewcount-cutover`：事件对账后单独切换 `ViewCount` 写入方与缓存（见关联文档 §7.1）。
 2. `feat/content-slugs-seo-fields`：Post/Category/Tag slug（先可空）、SlugHistory、SEO 字段、`CommentTerm`、SiteConfig 字段、DTO/查询/缓存失效、slug 解析 API、expand 迁移与可重跑回填任务、后台编辑器/管理页字段、导入兼容、测试。**不改公开链接**，SPA 兼容两种路由；部署前备份步骤一并落地。
@@ -774,6 +810,8 @@ Nginx
 每个 PR 不混合追踪口径、URL 切换、SSR 与图表；每次只让一个变量变化，便于回滚和验证。部署相关改动（新变量、compose、deploy.sh、Caddy、CI）分别随其所属 PR（埋点/SEO 数据/SSR）进入，不能留到上线当天手改。
 
 ### 4.2 发布与回滚要点
+
+> **实际发布（v0.7.0）**：按 A10/A11 不保证回滚旧版本、不做自动备份；实际采用 `v*` tag → CI 构建三镜像 → `deploy.sh update`，发布前核对与回滚命令见 [部署手册](./部署手册.md) 与 [阶段二交付说明](./阶段二交付说明.md) §13。
 
 - 迁移采用 expand/backfill/contract（§3.2.2）：可空列 → 幂等回填 → 应用层启用；NOT NULL/唯一收紧放到回滚窗口结束之后；**当前应用启动会自动迁移且仓库没有内置备份**，因此发布前必须 `pg_dump`/云备份并验证恢复，回填任务不在 `Migrate()` 里做长事务。CI 迁移链 + 带存量数据/旧镜像写入测试。
 - 功能开关/顺序：采集接口与事件写入可先上线但前端 SDK 后可开；SEO 字段/API 先上，公开链接后切；Giscus 在切 URL 前先验证/预迁移；SSR 上线前保证 `ViewCount` 只读（cutover 后或匿名只读接口）；Nginx 可把公开页从 SSR 切回 SPA（应急），此时保留 noindex 临时策略与告警，同时保留支持 slug 的 webapi；回滚完成后仍能通过 slug 或 GUID 访问文章。

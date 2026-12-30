@@ -1,5 +1,8 @@
 # 部署 · `tools/deploy/deploy.sh`
 
+> 最后核对：2026-12-30。v0.7.0（commit `036dba5`）已发布并部署；CI 自动部署保持默认超时
+> （deploy 作业 `timeout-minutes: 15`、`appleboy/ssh-action` 默认 `command_timeout: 10m`），见 §3.1。
+
 一个入口，五个命令。本地 `build`，服务器 `init` / `update` / `https` / `status`。
 
 ```
@@ -20,11 +23,11 @@
 
 ```
 ① 开发
-   改代码 ──push──► PR ──► CI 四作业并行（卫生 / 前端 / 后端+测试 / 依赖扫描）
+   改代码 ──push──► PR ──► CI 四作业并行（卫生 / 前端+单测+SSR 冒烟 / 后端+测试 / 依赖扫描）
                                 │
                      合并进 main（只到 ② 为止，★ 不部署）
                                 ▼
-② CI 发布镜像（publish 作业：三个检查作业全绿之后才跑）
+② CI 发布镜像（publish 作业：卫生、前端、后端三个检查作业全绿之后才跑；依赖扫描只报告不阻断）
    构建 webapi + nginx + ssr ──► 推 GHCR
    tag = <commit-sha>（不可变），另加人读的 v0.0.0-main.<短sha>
    ★ 推 v* 版本 tag 时额外移动 :latest，并继续往下走 ③
@@ -36,7 +39,7 @@
    ├─ 把仓库里的 docker-compose*.yml + tools/deploy/deploy.sh 同步到 /opt/blog
    │    （以后不必靠人记住"改了脚本要 scp"）
    ├─ SSH 执行 deploy.sh update <sha> —— 也就是下面 ④ 这一组动作
-   └─ 从公网核对 /api/version 报出的就是这次 sha（对不上就红）
+   └─ 从公网核对 /api/version 报出的就是这次 sha，并校验首页 SSR 200 且含 title/canonical（缺一项就红）
    （合并进 main、PR 与手动触发都不会走到这里；首次部署也不会 —— 见 ⑤）
                                 │
                                 ▼
@@ -49,7 +52,8 @@
      └─ 校验 /health、SSR /healthz（容器内）与"容器真的在跑这个镜像"
 
 ⑤ 首次部署（一次性，走 ④ 之外的本地打包路径）
-   本地   deploy.sh build all            →  dist-images/blog-images-<时间戳>.tar.gz（含 webapi / nginx / ssr）
+   本地   deploy.sh build all            →  dist-images/blog-images-<时间戳>.tar.gz
+          （含 webapi / nginx / ssr；all 还会把 pgsql / redis 镜像一起打包，服务器首装无需再连 Docker Hub）
    scp    tar.gz + docker-compose.yml + docker-compose.prod.yml → /opt/blog
           tools/deploy/deploy.sh → /opt/blog/tools/deploy/   ← ⚠️ 路径不能变，CI 就在那里找它
    服务器 deploy.sh init <包> <域名>
@@ -63,7 +67,7 @@
 
 ## 2. 首次部署
 
-**服务器要求**：Ubuntu 24.04，2 核 2G 起，磁盘 ≥15 GB，能连 GHCR（或 Docker Hub）。
+**服务器要求**：Ubuntu 24.04，2 核 2G 起，磁盘 ≥15 GB；后续 `update` 需能连 GHCR（`build all` 首装已带上 PG/Redis 镜像，不需要连 Docker Hub）。
 swap 由 `init` 自动创建（2G 内存没有 swap 时，PG 做 VACUUM / 大排序会被内核 OOM Kill），不用手工做。
 
 > 选型时的排序是 **带宽 > 月流量包 > 磁盘 ≥ 内存 > 核数**：同样写"2 核 2G"，
@@ -72,13 +76,13 @@ swap 由 `init` 自动创建（2G 内存没有 swap 时，PG 做 VACUUM / 大排
 > 镜像选 Ubuntu 24.04 LTS（**不要**带面板的应用镜像），并确认机器有快照功能。
 
 ```bash
-# ① 本地：构建并打包（--all 会把 PG / Redis 镜像也带上，服务器就不用连 Docker Hub）
+# ① 本地：构建并打包（build all 会把 PG / Redis 镜像也带上，服务器就不用连 Docker Hub）
 bash tools/deploy/deploy.sh build all
 
 # ② 上传（只传这几个文件，不传源码、不传 .env）
+ssh <用户>@<服务器> 'mkdir -p /opt/blog/tools/deploy'
 scp dist-images/blog-images-*.tar.gz docker-compose.yml docker-compose.prod.yml \
     <用户>@<服务器>:/opt/blog/
-ssh <用户>@<服务器> 'mkdir -p /opt/blog/tools/deploy'
 scp tools/deploy/deploy.sh <用户>@<服务器>:/opt/blog/tools/deploy/
 
 # ③ 服务器：一条命令装完
@@ -88,9 +92,9 @@ IMAGE_PREFIX=ghcr.io/<owner>/<repo> bash tools/deploy/deploy.sh init blog-images
 
 `IMAGE_PREFIX` 只有配了它，以后才能用 `update` 走 GHCR；不配也能用，但 `.env` 里是 `CHANGE_ME` 占位，`update` 会直接报错提醒你补。
 
-跑完还有两件事（脚本会再打印一次）：
+跑完还有两件事（脚本末尾也会打印）：
 1. **立刻改掉种子管理员密码**（`admin@example.com / Admin@12345` 是公开的），改完用旧密码再登录一次，必须失败。
-2. 站点只监听 `127.0.0.1:8080`，公网访问靠 Caddy（`init` 已经配好）。
+2. 后续更新用 `bash tools/deploy/deploy.sh update <完整 sha>`；站点只监听 `127.0.0.1:8080`，公网访问靠 Caddy（`init` 已经配好）。
 
 **一次性设置**：GHCR 上的 package 默认私有，第一次推完镜像后去
 GitHub → Packages → 对应 package → Settings → visibility 改成 **public**（服务器才能免登录拉取）。
@@ -114,7 +118,8 @@ bash tools/deploy/deploy.sh update <完整 sha> --check
 ```
 
 只接受**完整** sha：短 sha 在 registry 里没有对应 tag。
-失败时 `.env` 不会留下半成品 —— 脚本是"先拉取成功、再改 .env"。
+失败时 `.env` 不会写入半成品镜像变量 —— 脚本先拉取成功，再改 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE`；
+缺失的分析/SSR 令牌会在拉取前补齐并保留。
 
 ### 3.1 大镜像/慢网络：自动部署的 10 分钟拉取上限
 
@@ -238,7 +243,7 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | 公开页 502 / SSR 不可用 | Nginx 对 SSR 上游失败**不回落 SPA**（避免 200 空壳），直接返回 502；`deploy.sh status` 看 `/ssr` 一行（容器内 `docker compose exec -T ssr node -e "fetch('http://127.0.0.1:3000/healthz').then(r=>r.text()).then(console.log)"`）；`docker compose logs ssr` 看渲染/上游 API 错误 |
 | SSR 启动失败 `SITE_PUBLIC_BASE_URL 未配置或非法` | 生产要求 `.env` 的 `SITE_PUBLIC_BASE_URL=https://www.kkynet.site`（不得 localhost/http）；本地整栈默认开发模式允许 `http://localhost:8080` |
 | SSR 上游 API 限流 / 429 | `SSR_INTERNAL_TOKEN` 同时注入 SSR 与 WebApi（`Ssr__InternalToken`）：SSR 请求带 `X-SSR-Internal-Token`，公开只读 GET/HEAD 免除按 IP 限流；`.env` 由 `deploy.sh init/update` 自动生成。若 429 仍出现，检查两侧 token 是否同值、WebApi 是否已重启到新版本 |
-| `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里那两行；`update` 会自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
+| `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE` 三行；`update` 会按 `IMAGE_PREFIX` + sha 自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
 | 更新"成功"了但功能没变 | compose 可能因"配置没变"没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |
 | 公网访问不到 | 设计如此：容器只监听 `127.0.0.1:8080`，对外必须经 Caddy（`deploy.sh https <域名>`） |

@@ -1,7 +1,7 @@
 # Aurora 主题设计说明（极光霓虹）
 
 > 本文件由原 `参考设计规范/design-system-v2.md` 吸收而来，是 **aurora 主题**的设计说明。
-> 通用 Token 契约与主题插件机制见 `docs/主题系统设计.md`；
+> 通用 Token 契约与主题插件机制见 [docs/主题系统设计.md](../../../../../docs/主题系统设计.md)；
 > 主题实现见 `src/ui/themes/aurora/`。
 
 Aurora 是站点默认主题：暗色优先、霓虹渐变、玻璃拟态、文章详情双栏。
@@ -173,7 +173,7 @@ DOM 契约：`<html data-ui-theme="aurora" data-color-mode="dark">`。
   放宽到 1600。内页保持 `container`（1200），导航宽度切换时带 250ms 过渡。
 - 页脚保持「品牌靠左 / 统计靠右」；备案信息收进同一个 `footer-inner` 的中间列，
   用三栏栅格保证它在容器正中，避免原先单独一行时中间空出一段。
-  平板（<960px）时备案另起一行居中，手机（<640px）时整体居中堆叠、统计排成 2×2。
+  `<1200px`（平板）时备案另起一行居中，`≤767px`（手机）时整体居中堆叠、统计排成 2×2。
 - Logo：渐变圆形 + 紫色发光阴影。
 - 操作按钮：胶囊描边样式。
 - 主题/配色切换由全局 ThemeSwitcher 提供，导航内不再重复。
@@ -208,9 +208,11 @@ foundation 的 `body` 以 `background-attachment: fixed` 绘制（固定视口�
 
 ### 7.2 径向光斑（`.aurora-blobs`，见 theme.css）
 
-Hero/页头背景叠加 2-3 层径向渐变：
-- 青色光斑 alpha 0.16（Light）/ 0.36（Dark）
-- 品红光斑 alpha 0.14（Light）/ 0.30（Dark）
+只在未配置背景图的首页 Hero 与 404 页作为极光背景使用；其余列表/归档/标签/专栏页头
+保持纯色画布，不叠加光斑。
+
+- 底层两层大范围径向渐变：Dark 紫 0.30 / 青 0.22，Light 紫 0.14 / 青 0.12；
+- 两个模糊光斑（`::before` 青 / `::after` 粉，`blur(90px)`）：Dark 0.50 / 0.42，Light 0.22 / 0.20。
 
 ### 7.3 玻璃拟态
 
@@ -247,7 +249,7 @@ Hero/页头背景叠加 2-3 层径向渐变：
 很淡的固定装饰，避免页面显得空：
 
 - 5 颗四角星屑（青/粉/紫交替，8s 缓慢闪烁）+ 2 朵软云（左下青、右中粉，30s 左右漂移）；
-- 一层 30px 点阵（约 2% 可见度）提供纸面质感；
+- 一层 30px 点阵（约 1.5% 可见度）提供纸面质感；
 - 两团大范围环境光（右上紫、左下青，10%/8%），补充 body 极光光晕之外的层次；
 - `aria-hidden` + `pointer-events: none`，z-index 0；内容区/页脚抬到 1；
 - 窄屏只保留少量星星和一朵云，并尊重 `prefers-reduced-motion`。
@@ -259,7 +261,8 @@ Hero/页头背景叠加 2-3 层径向渐变：
 管理端「网站配置 → 内容背景图」维护一个独立的图片列表（后端 `SiteConfigs` 的
 `ContentBackground` Key，JSON 数组，与首页 Hero 的 `HeroBackground` 完全分开）：
 
-- 前台 `PageDecor.vue` 每次加载随机挑一张，用 `position: fixed` 铺满视口；
+- 前台 `PageDecor.vue` 按每次 SSR 请求的 `runtime.visualSeed` 从列表确定性地挑一张
+  （服务端与客户端 hydration 一致），在固定的装饰层内铺满视口；
 - 图片先 `blur(2px)` + 轻微降饱和/压暗，再盖一层主题色遮罩（`--bg-canvas` 78%→88%），
   保证长文/列表页的正文对比度；
 - 没配置时这一层不渲染，只保留 7.6 的纯色 + 星屑装饰；
@@ -314,7 +317,7 @@ Hero/页头背景叠加 2-3 层径向渐变：
 
 - `tokens.css`：本主题两套配色的全部 Token
 - `theme.css`：`.aurora-blobs` / `.gradient-line` 等极光专属装饰
-- `chrome/`：Shell、NavBar、SiteFooter
-- `components/`：HeroSection、PostCard、PostCardList、PaginationBar
+- `chrome/`：Shell、NavBar、SiteFooter、PageDecor
+- `components/`：HeroSection、PostCard、PostCardList、PaginationBar、StateNotice
 - `pages/`：8 个主题页面
 - `docs/主题系统设计.md`：Token 契约、插件接口、主题切换机制

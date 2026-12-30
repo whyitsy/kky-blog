@@ -35,7 +35,7 @@ tools/load/
 
 | # | 前置 | 怎么确认 |
 |---|---|---|
-| 1 | 整栈在跑 | `docker compose ps` 四个容器 healthy；`curl -s http://localhost:8080/health` 返回 `Healthy` |
+| 1 | 整栈在跑 | `docker compose ps` 五个服务 healthy（当前编排含 `ssr`）；`curl -s http://localhost:8080/health` 返回 `Healthy` |
 | 2 | 有足够的数据量 | 至少 1,000 篇（不足时索引不生效、查询计划退化，数字会**给人虚假的安全感**） |
 | 3 | **限流已关闭** | 见 §4。没关的话你测的是限流器，不是应用 |
 | 4 | 压测工具与被压服务在**同一侧** | 本项目开发方式是"WSL 发命令、Windows 跑程序"，**跨 WSL/Windows 边界的转发本身就是瓶颈**。本目录的脚本都打 `127.0.0.1:8080`（WSL 侧直连 nginx），符合要求 |
@@ -182,6 +182,7 @@ export PATH="$HOME/.local/bin:$PATH"
 ./tools/load/run-baseline.sh --rate 20 --duration 60s # 改读接口载荷
 ./tools/load/run-baseline.sh --write-rate 2           # 改写接口载荷（默认 0.5，刻意压低）
 ./tools/load/run-baseline.sh --skip-cold              # 跳过冷缓存探针
+./tools/load/run-baseline.sh --cold-rounds 10         # 冷缓存探针轮数（默认 20）
 ```
 
 它会依次：记录环境规格 → 等 `/health` → **校验限流已关（没关直接退出）** → 预热缓存 →
@@ -215,6 +216,12 @@ B0 冒烟 → 六接口基线 → 冷缓存探针 → 汇总成
 冷缓存的正确测法是**每轮清 Redis 再请求一次**（`cold-cache-probe.mjs`）：
 恒定载荷下只有第一个请求是冷的，直接用 k6 跑 30 秒，p95 会被热缓存淹没。
 
+当前 SLO 定稿（常量在 `tools/load/k6/lib/common.js`，改这里必须同步改该文件）：
+
+- p95：列表 / 详情 / 归档 / 站点配置 **300 ms**，检索 **800 ms**，写文章 **500 ms**；
+- p99：详情、检索 **≤ 1000 ms**（其余接口不设）；
+- 归档响应体：**≤ 256 KiB**。
+
 ---
 
 ## 7. 这个目录踩过的坑（省下你重复踩的时间）
@@ -237,7 +244,7 @@ B0 冒烟 → 六接口基线 → 冷缓存探针 → 汇总成
 
 ---
 
-## 8. 已测基线（2026-09-14，本地 compose 整栈）
+## 8. 已测基线（2026-09-14，本地 compose 四服务整栈，SSR 上线前）
 
 | 接口 | p50 | p95 | p99 |
 |---|---|---|---|
@@ -256,13 +263,18 @@ B0 冒烟 → 六接口基线 → 冷缓存探针 → 汇总成
 它的风险在传输量，不在服务端延迟。
 
 > ⚠️ 这批数字来自 **20 核 / 15GiB 的 WSL2 + 全组件回环**，**不代表目标机器的容量**。
-> 目标机器规格未定之前，不要用它做容量承诺。
+> 当前生产服务器按部署要求为 2 核 2G 起，不要用这组数字做容量承诺；需要容量结论时在目标规格机器上重测。
+>
+> 采集时（2026-09-14）整栈还是四服务（无 `ssr`，镜像为自建 `blog-postgres-zhparser:18` 与
+> `redis:7-alpine`）；当前编排已改为社区 `mixdeve/postgres-zhparser:18` + `redis:7.4.11-alpine`
+> 并加入 `ssr`。这些脚本打的是 `/api`，SSR 不参与这些接口，但换环境后绝对数字会变化，应重测。
 
 ---
 
 ## 9. 结果去哪儿
 
 - 每次基线的汇总：`tools/load/results/baseline-<时间戳>.md`（环境规格已内嵌在其中）
+- 环境规格快照：`tools/load/results/env-<时间戳>.md`
 - 造数据日志：`tools/load/results/seed-<篇数>.txt`
 - k6 原始摘要 JSON、逐接口输出、爬坡与冷缓存明细：`tools/load/results/raw/`
 - 结论与 SLO 定稿：写回本文件；SLO 常量在 `tools/load/k6/lib/common.js`，两处必须同步
