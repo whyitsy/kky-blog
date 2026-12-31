@@ -552,7 +552,12 @@ try {
       assert.ok(!html.includes('class="shell"'))
       assert.match(html, /"themeId":"paper"/)
       assert.match(html, /"modeId":"ink"/)
-      assert.ok(html.includes('2026 年'), '墨纸头版日期由 SSR 渲染')
+      // 年份随当前日期变化，不能写死；校验完整的 SSR 日期格式（如 2027 年 1 月 1 日 · 星期五）
+      assert.match(
+        html,
+        /class="pp-masthead-date"[^>]*>\d{4} 年 \d{1,2} 月 \d{1,2} 日 · 星期[一二三四五六日]<\/span>/,
+        '墨纸头版日期由 SSR 渲染',
+      )
       assert.ok(html.includes('纸白版'), '墨纸版次显示纸白')
     })
     const light = await request(ssrBase, '/', {
