@@ -6,7 +6,7 @@
 > 需要你裁定的阻塞项、默认项与旧数据问题：[待决策事项](./待决策事项.md)。**2026-12-27 已裁定**：最终执行以 [待决策事项](./待决策事项.md) §6 为准；与此处旧建议冲突的以裁定为准。
 > 实施范围与验收见 [阶段二交付说明](./阶段二交付说明.md)，当前生产部署快照见 [部署手册](./部署手册.md)。
 
-> **2026-12-31 变更注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 字段及看板中的“缺 SEO 标题 / 缺 Meta 描述 / 缺 OG 分享图”统计已移除（迁移 `20261230170008_RemovePostSeoFieldsAndAddOpsPhase3`）。文章标题默认使用文章标题，描述回退摘要/正文纯文本，分享图回退封面/站点默认图；站点级 `SiteDescription`/`SiteDefaultOgImage` 保留。同日移除 RSS（`/rss.xml` 端点、`SeoService` 生成、`CacheKeys.Rss`、`DashboardSeoDto.Links.Rss`、`PageSeo.rssUrl` 与 `<link rel="alternate">`、SEO 页签 RSS 链接、Nginx 精确路由）与站长验证码（`SiteVerificationGoogle/Bing/Baidu`、`SiteConfigDto` 字段、`SiteService` 校验、`FieldLimits.SiteVerificationCode`、`SeoSiteSettingsDto` 的验证布尔字段、前端配置输入/验证状态与 `seo/meta.ts` 的三种 verification meta 输出；迁移 `20261231101444_RemoveSiteVerificationConfigs` 清理 `SiteConfigs` 旧键，不可逆）；SEO 页签布局同步调整。正文中涉及文章级 SEO 字段、导入映射、站长验证码与 RSS 的历史设计仅作记录，以本注记、[分析后端接口契约](./分析后端接口契约.md)、[阶段二交付说明](./阶段二交付说明.md) §15 与当前代码为准；Phase 3 运维/安全数据源已于同日接入（见关联文档 §4.9 与契约 §7）。
+> **2026-12-31 变更注记**：文章级 `SeoTitle`/`MetaDescription`/`OgImage` 字段及看板中的“缺 SEO 标题 / 缺 Meta 描述 / 缺 OG 分享图”统计已移除（迁移 `20261230170008_RemovePostSeoFieldsAndAddOpsPhase3`）。文章标题默认使用文章标题，描述回退摘要/正文纯文本，分享图回退封面/站点默认图；站点级 `SiteDescription`/`SiteDefaultOgImage` 保留。同日移除 RSS（`/rss.xml` 端点、`SeoService` 生成、`CacheKeys.Rss`、`DashboardSeoDto.Links.Rss`、`PageSeo.rssUrl` 与 `<link rel="alternate">`、SEO 页签 RSS 链接、Nginx 精确路由）与站长验证码（`SiteVerificationGoogle/Bing/Baidu`、`SiteConfigDto` 字段、`SiteService` 校验、`FieldLimits.SiteVerificationCode`、`SeoSiteSettingsDto` 的验证布尔字段、前端配置输入/验证状态与 `seo/meta.ts` 的三种 verification meta 输出；迁移 `20261231101444_RemoveSiteVerificationConfigs` 清理 `SiteConfigs` 旧键，不可逆）；SEO 页签布局同步调整（同轮后续：4 张合并 KPI 卡片移入「站点 SEO 配置」panel 内，存量 slug 回填入口从网站配置页迁至该 panel，见 [阶段二交付说明](./阶段二交付说明.md) §16）。正文中涉及文章级 SEO 字段、导入映射、站长验证码与 RSS 的历史设计仅作记录，以本注记、[分析后端接口契约](./分析后端接口契约.md)、[阶段二交付说明](./阶段二交付说明.md) §15/§16 与当前代码为准；Phase 3 运维/安全数据源已于同日接入（见关联文档 §4.9 与契约 §7）。
 
 > **裁定覆盖（2026-12-27）**：旧 URL/旧 GUID/旧筛选**不做 301**，公开页只用新规范地址；**不迁移 Giscus 旧评论**（不新增 `CommentTerm`）；slug 由 **DeepSeek API** 生成/回填（需 `DEEPSEEK_API_KEY`）；原始 IP 长期保留（与事件同周期 730 天，A08/A09）；离线 IP 地理统计需做；**不接入 Search Console/Bing/百度自动数据**；**不做发布前备份**；迁移回填后收紧 NOT NULL/唯一约束，不保证旧版本回滚；SSR 采用 Node 服务（先 256 MB），主题 Cookie 水合、SSR 内部只读接口/限流按建议执行；沿用现有 `v*` tag 发布流程。正文中旧 URL 301、`SlugHistory`/`CommentTerm`/Giscus 迁移、发布前备份、原始 IP 30 天清空等评审期默认值均已被本节裁定覆盖。
 > 本文最初是方案评审稿，不含实现代码；现已按裁定实施（见文首状态）。涉及合规的表述是工程建议，不构成法律意见。
@@ -671,9 +671,9 @@ Nginx
 
 ### 3.10 SEO 运营与数据后台
 
-> **实施结果（v0.7.0）**：后台 SEO 页签已上线站内完整度统计（含占位 slug）、sitemap 统计与站长平台入口；`SeoRouteEvents`（404/301/410 列表）已于 2026-12-31 接入（B16，Phase 3）；GSC/Bing/百度自动数据按裁定 B14 不接入；文章级 `SeoTitle`/`MetaDescription`/`OgImage` 与缺失统计、RSS 端点/链接与站长验证码已于同日移除，页签改为 4 张合并 KPI 卡片（文章/分类/标签/专栏）、站点配置仅显示站点描述与默认 OG 图、链接面板仅 sitemap/robots（详见 [阶段二交付说明](./阶段二交付说明.md) §15）。
+> **实施结果（v0.7.0）**：后台 SEO 页签已上线站内完整度统计（含占位 slug）、sitemap 统计与站长平台入口；`SeoRouteEvents`（404/301/410 列表）已于 2026-12-31 接入（B16，Phase 3）；GSC/Bing/百度自动数据按裁定 B14 不接入；文章级 `SeoTitle`/`MetaDescription`/`OgImage` 与缺失统计、RSS 端点/链接与站长验证码已于同日移除，页签改为 4 张合并 KPI 卡片（文章/分类/标签/专栏）、站点配置仅显示站点描述与默认 OG 图、链接面板仅 sitemap/robots（详见 [阶段二交付说明](./阶段二交付说明.md) §15）。**2026-12-31 后续**：4 张 KPI 卡片移入「站点 SEO 配置」panel 内，存量 slug 回填入口也迁至该 panel 的「存量 slug 回填」子块（原在网站配置页），详见交付说明 §16。
 
-- 站点配置（`/admin/site`）的 SEO 区块：站点描述、默认 OG 图（站长验证码已于 2026-12-31 移除），规范域名（只读展示，来自环境变量）；后台 SEO 页签展示 sitemap/robots 链接与最近生成时间（RSS 已移除）。字段修改走乐观锁、缓存失效与长度校验。
+- 站点配置（`/admin/site`）的 SEO 区块：站点描述、默认 OG 图（站长验证码已于 2026-12-31 移除），规范域名（只读展示，来自环境变量）；后台 SEO 页签展示 sitemap/robots 链接与最近生成时间（RSS 已移除）。字段修改走乐观锁、缓存失效与长度校验。存量 slug 回填入口已于 2026-12-31 迁至数据看板 SEO 页签的「站点 SEO 配置」panel 内（见交付说明 §16）；站点配置页不再包含回填按钮。
 - 文章编辑器 SEO 区（见 §3.4.1）与发布前提示：缺 slug/缺描述/缺封面/标题过长等；允许保存但列出待办，不强制阻塞发布（除非产品决定）。
 - 后台“SEO”页签（关联文档 §4.7）：完整度统计、sitemap 状态（DB 计算）、**404/301 列表（依赖 SSR 上报的 `SeoRouteEvents`，关联文档 §4.9）**、GSC 数据（可选）、最近索引问题。数据来自 DB + 外部平台；没有外部数据时显示链接与说明。
 - Search Console 集成（Phase 3 可选，按实际 API 能力拆分）：
@@ -786,7 +786,7 @@ Nginx
 
 两份文档统一使用 Phase 0–4 命名（前四阶段为主线，Phase 4 可选；见关联文档 §7）：
 
-> **实施状态（2026-12-31）**：阶段二实际将 Phase 1–2 的范围合并随 `feat/stage2-analytics-seo`（PR #83）交付：SEO 数据层/SSR/slug 链接、第一方埋点与 `ViewCount` 周期物化、后台看板与 SEO/运维页签均已完成；Phase 3 的运维/安全数据源（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs` 与内部上报）已于 2026-12-31 接入，文章级 SEO 字段、站长验证码与 RSS 同日移除，SEO 页签布局同步调整；GSC 数据（按裁定 B14 不接）、字体/CWV 等可选功能未做（见 [阶段二交付说明](./阶段二交付说明.md) §6、§14、§15）。下表保留原分阶段设计。
+> **实施状态（2026-12-31）**：阶段二实际将 Phase 1–2 的范围合并随 `feat/stage2-analytics-seo`（PR #83）交付：SEO 数据层/SSR/slug 链接、第一方埋点与 `ViewCount` 周期物化、后台看板与 SEO/运维页签均已完成；Phase 3 的运维/安全数据源（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs` 与内部上报）已于 2026-12-31 接入，文章级 SEO 字段、站长验证码与 RSS 同日移除，SEO 页签布局同步调整（同轮后续 4 张卡片移入站点 SEO 配置 panel、回填入口迁至该 panel，后台 `/admin` 改为按侧栏首项跳转、文章管理迁至 `/admin/posts`，见交付说明 §16）；GSC 数据（按裁定 B14 不接）、字体/CWV 等可选功能未做（见 [阶段二交付说明](./阶段二交付说明.md) §6、§14、§15、§16）。下表保留原分阶段设计。
 
 | 阶段 | 埋点/SEO 工作 | 数据分析/后台图表工作 | 依赖/说明 |
 |---|---|---|---|

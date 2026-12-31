@@ -14,7 +14,7 @@ async function onSave(payload: PostPayload) {
   errorMsg.value = ''
   try {
     await createPost(payload)
-    router.push('/admin')
+    router.push('/admin/posts')
   } catch (e) {
     errorMsg.value = e instanceof Error ? e.message : '创建失败'
   } finally {
@@ -23,7 +23,7 @@ async function onSave(payload: PostPayload) {
 }
 
 function onCancel() {
-  router.push('/admin')
+  router.push('/admin/posts')
 }
 </script>
 

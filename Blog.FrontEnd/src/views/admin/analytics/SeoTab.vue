@@ -1,13 +1,15 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { RouterLink } from 'vue-router'
 import { getAnalyticsSeo } from '@/api/analytics'
+import { backfillSlugs } from '@/api/seo'
 import { useAnalyticsContext } from '@/composables/analyticsContext'
 import { useAnalyticsQuery } from '@/composables/useAnalyticsQuery'
 import KpiCard from '@/components/admin/analytics/KpiCard.vue'
 import DataTable from '@/components/admin/analytics/DataTable.vue'
 import AnalyticsMetaLine from '@/components/admin/analytics/AnalyticsMetaLine.vue'
 import { formatDateTimeInZone, formatNumber } from '@/utils/analyticsFormat'
+import type { SlugBackfillResultDto } from '@/types'
 
 const ctx = useAnalyticsContext()
 
@@ -54,7 +56,7 @@ const seoKpis = computed(() => {
       label: '已发布文章',
       value: formatNumber(p.publishedCount),
       note: `占位 slug 待回填 ${formatNumber(p.fallbackSlugCount)} 篇`,
-      hint: '共统计已发布且未软删的文章（草稿不计）；占位 slug 指仍为自动生成形态（post-xxxx）的 URL。可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
+      hint: '共统计已发布且未软删的文章（草稿不计）；占位 slug 指仍为自动生成形态（post-xxxx）的 URL。可在本页「存量 slug 回填」用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
       tone: tone(p.fallbackSlugCount),
     },
     {
@@ -62,7 +64,7 @@ const seoKpis = computed(() => {
       label: '分类',
       value: formatNumber(t.categoryCount),
       note: `占位 slug 待回填 ${formatNumber(t.categoriesFallbackSlug)} 个`,
-      hint: '分类总数为当前未软删分类数；占位 slug 指仍为 category-xxxx 自动生成形态的分类。可在「网站配置」页用 DeepSeek 回填。',
+      hint: '分类总数为当前未软删分类数；占位 slug 指仍为 category-xxxx 自动生成形态的分类。可在本页「存量 slug 回填」用 DeepSeek 回填。',
       tone: tone(t.categoriesFallbackSlug),
     },
     {
@@ -70,7 +72,7 @@ const seoKpis = computed(() => {
       label: '标签',
       value: formatNumber(t.tagCount),
       note: `占位 slug 待回填 ${formatNumber(t.tagsFallbackSlug)} 个`,
-      hint: '标签总数为当前未软删标签数；占位 slug 指仍为 tag-xxxx 自动生成形态的标签。可在「网站配置」页用 DeepSeek 回填。',
+      hint: '标签总数为当前未软删标签数；占位 slug 指仍为 tag-xxxx 自动生成形态的标签。可在本页「存量 slug 回填」用 DeepSeek 回填。',
       tone: tone(t.tagsFallbackSlug),
     },
     {
@@ -93,7 +95,7 @@ const missingSections = computed(() => {
       title: '仍为占位 slug 的文章',
       count: p.fallbackSlugCount,
       rows: p.fallbackSlug,
-      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在「网站配置」页用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。',
+      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在本页「存量 slug 回填」中用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。',
       emptyText: '没有占位 slug，全部已回填',
     },
   ]
@@ -190,6 +192,42 @@ const seoRouteColumns = [
   { key: 'redirectTo', label: '跳转目标', mono: true },
   { key: 'isBot', label: '机器人' },
 ]
+
+// ---------- 存量 slug 回填（AdminOnly，可能较慢） ----------
+const backfillBusy = ref(false)
+const backfillMsg = ref('')
+const backfillError = ref('')
+const backfillResult = ref<SlugBackfillResultDto | null>(null)
+
+async function runBackfill() {
+  if (backfillBusy.value) return
+  if (
+    !window.confirm(
+      '将用 DeepSeek 为仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug 生成可读短英文，可能耗时较久；人工设置过的 slug 不会被改动。继续？',
+    )
+  ) {
+    return
+  }
+
+  backfillBusy.value = true
+  backfillMsg.value = ''
+  backfillError.value = ''
+  backfillResult.value = null
+  try {
+    const res = await backfillSlugs()
+    backfillResult.value = res
+    backfillMsg.value =
+      res.totalUpdated > 0
+        ? `已更新 ${res.totalUpdated} 条（文章 ${res.postsUpdated} / 分类 ${res.categoriesUpdated} / 标签 ${res.tagsUpdated}）；剩余 ${res.totalRemaining} 条（文章 ${res.postsRemaining} / 分类 ${res.categoriesRemaining} / 标签 ${res.tagsRemaining}）`
+        : `本次没有需要回填的占位 slug；剩余 ${res.totalRemaining} 条`
+    // 回填后重新拉取统计，让文章/分类/标签卡片与下方占位明细同步刷新
+    reload()
+  } catch (e) {
+    backfillError.value = e instanceof Error ? e.message : '回填失败'
+  } finally {
+    backfillBusy.value = false
+  }
+}
 </script>
 
 <template>
@@ -244,6 +282,44 @@ const seoRouteColumns = [
             <span class="badge badge-pill" :class="item.configured ? 'badge-success' : 'badge-warning'">
               {{ item.configured ? '已配置' : '未配置' }}
             </span>
+          </div>
+        </div>
+
+        <div class="seo-subhead">
+          <h3 class="seo-subtitle">内容与 slug 概览</h3>
+          <p class="panel-hint">
+            文章 / 分类 / 标签 / 专栏合计数量与占位（或缺失）slug 合并展示；占位明细与回填入口在下方。
+          </p>
+        </div>
+        <div class="kpi-grid seo-kpi-grid">
+          <KpiCard
+            v-for="card in seoKpis"
+            :key="card.key"
+            :label="card.label"
+            :value="card.value"
+            :note="card.note"
+            :hint="card.hint"
+            :tone="card.tone"
+          />
+        </div>
+
+        <div class="seo-backfill">
+          <div class="seo-backfill-head">
+            <h3 class="seo-subtitle">存量 slug 回填</h3>
+            <p class="panel-hint">
+              用 DeepSeek 替换仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug；
+              人工设置过的 slug 不会被改动。可能耗时较久，可重复执行直到剩余为 0。
+            </p>
+          </div>
+          <p v-if="backfillMsg" class="banner banner-success">{{ backfillMsg }}</p>
+          <p v-if="backfillError" class="banner banner-error">{{ backfillError }}</p>
+          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="panel-hint">
+            还有剩余项，可再次点击继续回填（本次每类最多处理 {{ backfillResult.limit }} 条）。
+          </p>
+          <div class="seo-backfill-actions">
+            <button type="button" class="btn btn-ghost" :disabled="backfillBusy" @click="runBackfill">
+              {{ backfillBusy ? '回填中...（可能较慢）' : '回填存量 slug' }}
+            </button>
           </div>
         </div>
       </section>
@@ -326,18 +402,6 @@ const seoRouteColumns = [
         />
       </section>
 
-      <div class="kpi-grid">
-        <KpiCard
-          v-for="card in seoKpis"
-          :key="card.key"
-          :label="card.label"
-          :value="card.value"
-          :note="card.note"
-          :hint="card.hint"
-          :tone="card.tone"
-        />
-      </div>
-
       <div class="analytics-grid">
         <section
           v-for="section in missingSections"
@@ -384,7 +448,7 @@ const seoRouteColumns = [
               </span>
             </h2>
             <p class="panel-hint">
-              分类/标签的 slug 仍为迁移/自动生成的占位形态（category-/tag- 开头 + 12 位 hex）时，可在「网站配置」页用 DeepSeek 回填；回填后旧占位 URL 不保留（无 SlugHistory）。专栏没有自动 fallback，仍按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。
+              分类/标签的 slug 仍为迁移/自动生成的占位形态（category-/tag- 开头 + 12 位 hex）时，可在本页「存量 slug 回填」中用 DeepSeek 回填；回填后旧占位 URL 不保留（无 SlugHistory）。专栏没有自动 fallback，仍按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。
             </p>
           </div>
         </div>
@@ -504,6 +568,40 @@ const seoRouteColumns = [
 .status-label {
   font: var(--text-caption);
   color: var(--text-muted);
+}
+.seo-subhead {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+  margin-top: var(--space-4);
+}
+.seo-subtitle {
+  margin: 0;
+  font: var(--text-body);
+  font-weight: 700;
+  color: var(--text-strong);
+}
+.seo-kpi-grid {
+  margin-top: var(--space-3);
+}
+.seo-backfill {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-top: var(--space-4);
+  padding-top: var(--space-4);
+  border-top: 1px dashed var(--border-subtle);
+}
+.seo-backfill-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-1);
+}
+.seo-backfill-actions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-wrap: wrap;
 }
 .link-list {
   list-style: none;

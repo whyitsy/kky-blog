@@ -7,8 +7,8 @@ import {
   resolveCurrentAdminNav,
 } from '../src/utils/adminNavigation.ts'
 
-test('后台导航：数据看板放在文章管理之后，/admin 默认页仍是文章管理', () => {
-  assert.equal(ADMIN_NAV_ITEMS[0].to, '/admin')
+test('后台导航：数据看板放在文章管理之后，文章管理使用独立路径 /admin/posts', () => {
+  assert.equal(ADMIN_NAV_ITEMS[0].to, '/admin/posts')
   assert.equal(ADMIN_NAV_ITEMS[0].label, '文章管理')
   const analytics = ADMIN_NAV_ITEMS.find((item) => item.to === '/admin/analytics')
   assert.ok(analytics, '必须存在数据看板导航项')
@@ -16,12 +16,14 @@ test('后台导航：数据看板放在文章管理之后，/admin 默认页仍�
   assert.equal(analytics!.prefix, true, '/admin/analytics/* 子路由需要前缀匹配高亮')
   assert.equal(ADMIN_NAV_ITEMS.indexOf(analytics!), 1, '数据看板建议放在文章管理之后')
 
-  // /admin 的落地页语义不变：仍是文章管理
-  assert.equal(resolveCurrentAdminNav('/admin')?.label, '文章管理')
+  // 文章管理迁移到 /admin/posts；/admin 本身是入口路由，由守卫按侧栏顺序跳转
+  assert.equal(resolveCurrentAdminNav('/admin/posts')?.label, '文章管理')
   assert.equal(resolveCurrentAdminNav('/admin/posts/new')?.label, '文章管理')
+  assert.equal(resolveCurrentAdminNav('/admin'), null)
+  assert.equal(resolveAdminTitle('/admin'), '管理后台')
 })
 
-test('最长匹配：/admin/analytics 的子路由高亮数据看板，不会被 /admin 抢占', () => {
+test('最长匹配：/admin/analytics 的子路由高亮数据看板，不会被文章管理抢占', () => {
   for (const path of [
     '/admin/analytics',
     '/admin/analytics/overview',
@@ -41,7 +43,7 @@ test('其他后台页面高亮与标题不受影响', () => {
   assert.equal(resolveCurrentAdminNav('/admin/categories')?.label, '分类管理')
   assert.equal(resolveCurrentAdminNav('/admin/site')?.label, '网站配置')
   assert.equal(resolveCurrentAdminNav('/admin/security')?.label, '账号安全')
-  assert.equal(resolveAdminTitle('/admin/profile'), '文章管理', '未命中的 /admin 子路径仍由 /admin 前缀兜底')
+  assert.equal(resolveAdminTitle('/admin/profile'), '管理后台', '未命中的 /admin 子路径没有导航项')
   assert.equal(resolveAdminTitle('/me'), '管理后台')
 })
 
@@ -51,5 +53,5 @@ test('前缀匹配不会误伤相似前缀（/admin/analytics-x 不属于数据�
   assert.equal(isAdminNavActive(analytics, '/admin/analytics'), true)
   assert.equal(isAdminNavActive(analytics, '/admin/analytics/content'), true)
   assert.equal(isAdminNavActive(analytics, '/admin/analytics-x'), false)
-  assert.equal(resolveCurrentAdminNav('/admin/analytics-x')?.to, '/admin')
+  assert.equal(resolveCurrentAdminNav('/admin/analytics-x'), null)
 })

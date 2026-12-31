@@ -60,6 +60,6 @@ ui/
 ```bash
 cd Blog.FrontEnd
 npm run build                        # vue-tsc -b && vite build
-npm test                             # node:test：markdown / 主题 / SEO / 分析等；24 个文件 205 个用例（2026-12-31）
+npm test                             # node:test：markdown / 主题 / SEO / 分析等；25 个文件 207 个用例（2026-12-31）
 npm run build:server && npm run test:ssr   # 改了 SSR 入口/服务端渲染时再跑
 ```

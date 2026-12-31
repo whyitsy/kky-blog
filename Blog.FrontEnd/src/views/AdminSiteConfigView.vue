@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { deleteSocialLink, getSiteConfig, getSocialLinks, saveSocialLinks, updateSiteConfig } from '@/api/site'
-import { backfillSlugs } from '@/api/seo'
 import { uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
 import {
@@ -13,7 +12,7 @@ import FormSkeleton from '@/ui/components/skeleton/FormSkeleton.vue'
 import SocialIcon from '@/ui/components/SocialIcon.vue'
 import { useSiteStore } from '@/stores/site'
 import { SiteConfigKey } from '@/types'
-import type { SlugBackfillResultDto, SocialLinkDto } from '@/types'
+import type { SocialLinkDto } from '@/types'
 
 const site = useSiteStore()
 
@@ -152,40 +151,6 @@ async function saveSeo() {
     errorMsg.value = e instanceof Error ? e.message : '保存失败'
   } finally {
     savingSeo.value = false
-  }
-}
-
-// ---------- 存量 slug 回填（AdminOnly，可能较慢） ----------
-const backfillBusy = ref(false)
-const backfillMsg = ref('')
-const backfillError = ref('')
-const backfillResult = ref<SlugBackfillResultDto | null>(null)
-
-async function runBackfill() {
-  if (backfillBusy.value) return
-  if (
-    !window.confirm(
-      '将用 DeepSeek 为仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug 生成可读短英文，可能耗时较久；人工设置过的 slug 不会被改动。继续？',
-    )
-  ) {
-    return
-  }
-
-  backfillBusy.value = true
-  backfillMsg.value = ''
-  backfillError.value = ''
-  backfillResult.value = null
-  try {
-    const res = await backfillSlugs()
-    backfillResult.value = res
-    backfillMsg.value =
-      res.totalUpdated > 0
-        ? `已更新 ${res.totalUpdated} 条（文章 ${res.postsUpdated} / 分类 ${res.categoriesUpdated} / 标签 ${res.tagsUpdated}）；剩余 ${res.totalRemaining} 条（文章 ${res.postsRemaining} / 分类 ${res.categoriesRemaining} / 标签 ${res.tagsRemaining}）`
-        : `本次没有需要回填的占位 slug；剩余 ${res.totalRemaining} 条`
-  } catch (e) {
-    backfillError.value = e instanceof Error ? e.message : '回填失败'
-  } finally {
-    backfillBusy.value = false
   }
 }
 
@@ -620,25 +585,6 @@ onMounted(load)
           </button>
         </footer>
 
-        <div class="seo-backfill">
-          <div class="seo-backfill-head">
-            <h3 class="seo-backfill-title">存量 slug 回填</h3>
-            <p class="hint">
-              用 DeepSeek 替换仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug；
-              人工设置过的 slug 不会被改动。可能耗时较久，可重复执行直到剩余为 0。
-            </p>
-          </div>
-          <p v-if="backfillMsg" class="banner banner-success">{{ backfillMsg }}</p>
-          <p v-if="backfillError" class="banner banner-error">{{ backfillError }}</p>
-          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="hint">
-            还有剩余项，可再次点击继续回填（本次每类最多处理 {{ backfillResult.limit }} 条）。
-          </p>
-          <div class="form-actions">
-            <button type="button" class="btn btn-ghost" :disabled="backfillBusy" @click="runBackfill">
-              {{ backfillBusy ? '回填中...（可能较慢）' : '回填存量 slug' }}
-            </button>
-          </div>
-        </div>
       </article>
 
       <!-- 社交链接 -->
@@ -724,26 +670,6 @@ onMounted(load)
 .seo-og-row .input {
   flex: 1 1 320px;
   min-width: 0;
-}
-
-.seo-backfill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-4);
-  border-top: 1px dashed var(--border-subtle);
-}
-
-.seo-backfill-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.seo-backfill-title {
-  font: var(--text-h3);
-  font-size: 16px;
-  color: var(--text-strong);
 }
 
 /* ---------- Logo 上传 ---------- */

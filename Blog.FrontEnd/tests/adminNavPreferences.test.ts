@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   ADMIN_NAV_PREFS_STORAGE_KEY,
   ADMIN_NAV_PREFS_VERSION,
+  firstAdminNavPath,
   loadAdminNavPrefs,
   moveAdminNavItem,
   normalizeAdminNavPrefs,
@@ -50,14 +51,14 @@ test('无配置时使用默认顺序', () => {
 
 test('normalize：按 to 去重、剔除未知项，并按默认顺序补齐新项', () => {
   const prefs = normalizeAdminNavPrefs({
-    order: ['/admin/tags', '/admin/removed', '/admin', '/admin/tags', 42, null],
+    order: ['/admin/tags', '/admin/removed', '/admin/posts', '/admin/tags', 42, null],
     // v1 遗留字段必须被忽略；旧的显示开关已移除，任何页面都不应再被隐藏
     hidden: ['/admin/tags', '/admin/site'],
   })
   assert.deepEqual(prefs.order, [
     '/admin/tags',
-    '/admin',
-    ...ALL.filter((to) => to !== '/admin/tags' && to !== '/admin'),
+    '/admin/posts',
+    ...ALL.filter((to) => to !== '/admin/tags' && to !== '/admin/posts'),
   ])
   assert.equal('hidden' in prefs, false)
   // 新项不会因为旧顺序里没有而被丢掉
@@ -78,7 +79,7 @@ test('normalize：ADMIN_NAV_ITEMS 新增条目时自动补进旧配置', () => {
 })
 
 test('normalize：非法结构回退默认，不抛异常', () => {
-  for (const raw of [undefined, null, 'oops', 1, true, [], ['/admin'], { order: 'nope' }]) {
+  for (const raw of [undefined, null, 'oops', 1, true, [], ['/admin/posts'], { order: 'nope' }]) {
     assert.deepEqual(normalizeAdminNavPrefs(raw).order, ALL)
   }
 })
@@ -86,11 +87,11 @@ test('normalize：非法结构回退默认，不抛异常', () => {
 test('reorderAdminNav：from 按 before/after 目标落位，且不丢失任何项', () => {
   const base = normalizeAdminNavPrefs(null)
 
-  const movedToFront = reorderAdminNav(base, '/admin/site', '/admin', 'before')
+  const movedToFront = reorderAdminNav(base, '/admin/site', '/admin/posts', 'before')
   assert.deepEqual(movedToFront.order, ['/admin/site', ...ALL.filter((to) => to !== '/admin/site')])
 
-  const movedToEnd = reorderAdminNav(base, '/admin', '/admin/site', 'after')
-  assert.deepEqual(movedToEnd.order, [...ALL.filter((to) => to !== '/admin' && to !== '/admin/site'), '/admin/site', '/admin'])
+  const movedToEnd = reorderAdminNav(base, '/admin/posts', '/admin/site', 'after')
+  assert.deepEqual(movedToEnd.order, [...ALL.filter((to) => to !== '/admin/posts' && to !== '/admin/site'), '/admin/site', '/admin/posts'])
 
   const middle = reorderAdminNav(base, '/admin/analytics', '/admin/site', 'before')
   assert.deepEqual(middle.order, [
@@ -102,17 +103,17 @@ test('reorderAdminNav：from 按 before/after 目标落位，且不丢失任何�
   assert.deepEqual([...middle.order].sort(), [...ALL].sort())
 
   // 自身/未知项都是安全 no-op
-  assert.deepEqual(reorderAdminNav(base, '/admin', '/admin', 'before'), base)
-  assert.deepEqual(reorderAdminNav(base, '/admin/nope', '/admin', 'before'), base)
-  assert.deepEqual(reorderAdminNav(base, '/admin', '/admin/nope', 'before'), base)
+  assert.deepEqual(reorderAdminNav(base, '/admin/posts', '/admin/posts', 'before'), base)
+  assert.deepEqual(reorderAdminNav(base, '/admin/nope', '/admin/posts', 'before'), base)
+  assert.deepEqual(reorderAdminNav(base, '/admin/posts', '/admin/nope', 'before'), base)
 })
 
 test('连续拖动不丢项（快速操作安全）', () => {
   let prefs = normalizeAdminNavPrefs(null)
-  prefs = reorderAdminNav(prefs, '/admin/site', '/admin', 'before')
+  prefs = reorderAdminNav(prefs, '/admin/site', '/admin/posts', 'before')
   prefs = reorderAdminNav(prefs, '/admin/tags', '/admin/security', 'after')
-  prefs = reorderAdminNav(prefs, '/admin/security', '/admin', 'before')
-  prefs = reorderAdminNav(prefs, '/admin', '/admin/users', 'after')
+  prefs = reorderAdminNav(prefs, '/admin/security', '/admin/posts', 'before')
+  prefs = reorderAdminNav(prefs, '/admin/posts', '/admin/users', 'after')
 
   assert.equal(prefs.order.length, ALL.length)
   assert.deepEqual([...prefs.order].sort(), [...ALL].sort())
@@ -120,27 +121,27 @@ test('连续拖动不丢项（快速操作安全）', () => {
 
 test('moveAdminNavItem：上移/下移一步，边界与未知项安全', () => {
   const base = normalizeAdminNavPrefs(null)
-  assert.deepEqual(moveAdminNavItem(base, '/admin', -1).order, ALL, '首项上移不变')
+  assert.deepEqual(moveAdminNavItem(base, '/admin/posts', -1).order, ALL, '首项上移不变')
   assert.deepEqual(moveAdminNavItem(base, '/admin/site', 1).order, ALL, '末项下移不变')
 
   const up = moveAdminNavItem(base, '/admin/site', -1)
   assert.deepEqual(up.order, [...ALL.slice(0, -2), '/admin/site', '/admin/security'])
 
-  const down = moveAdminNavItem(base, '/admin', 1)
-  assert.deepEqual(down.order, ['/admin/analytics', '/admin', ...ALL.slice(2)])
+  const down = moveAdminNavItem(base, '/admin/posts', 1)
+  assert.deepEqual(down.order, ['/admin/analytics', '/admin/posts', ...ALL.slice(2)])
 
   assert.deepEqual(moveAdminNavItem(base, '/admin/nope', 1), base)
 })
 
 test('resetAdminNavPrefs：恢复默认顺序', () => {
-  const moved = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin', 'before')
+  const moved = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin/posts', 'before')
   assert.deepEqual(resetAdminNavPrefs(), { order: ALL })
   assert.deepEqual(resetAdminNavPrefs(ADMIN_NAV_ITEMS), normalizeAdminNavPrefs(null))
   assert.notDeepEqual(moved, resetAdminNavPrefs())
 })
 
 test('parse/serialize：v2 只含顺序；坏 JSON/未知版本回退默认；v1 旧顺序保留', () => {
-  const prefs = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin', 'before')
+  const prefs = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin/posts', 'before')
   const raw = serializeAdminNavPrefs(prefs)
   const record = JSON.parse(raw)
   assert.equal(record.version, ADMIN_NAV_PREFS_VERSION)
@@ -174,7 +175,7 @@ test('parse/serialize：v2 只含顺序；坏 JSON/未知版本回退默认；v1
 
 test('load/save：localStorage 往返、版本化存储键、坏数据与存储异常容错', () => {
   const storage = memoryStorage()
-  const prefs = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin', 'before')
+  const prefs = reorderAdminNav(normalizeAdminNavPrefs(null), '/admin/site', '/admin/posts', 'before')
 
   const saved = saveAdminNavPrefs(storage, prefs)
   assert.deepEqual(saved, prefs)
@@ -220,4 +221,24 @@ test('load/save：localStorage 往返、版本化存储键、坏数据与存储�
   })
   assert.equal(normalizedSave.order.length, ALL.length)
   assert.equal(normalizedSave.order[0], '/admin/site')
+})
+
+test('旧存储中的 /admin（旧文章管理路径）迁移为 /admin/posts 并保留位置', () => {
+  const prefs = parseAdminNavPrefs(
+    JSON.stringify({ version: 2, order: ['/admin/site', '/admin', '/admin/analytics'] }),
+  )
+  assert.deepEqual(prefs.order.slice(0, 3), ['/admin/site', '/admin/posts', '/admin/analytics'])
+})
+
+test('firstAdminNavPath：按当前侧栏顺序返回排行第一的功能页，无存储/坏数据回退文章管理', () => {
+  assert.equal(firstAdminNavPath(null), '/admin/posts')
+  const storage = memoryStorage({
+    [ADMIN_NAV_PREFS_STORAGE_KEY]: JSON.stringify({
+      version: 2,
+      order: ['/admin/analytics', '/admin/posts'],
+    }),
+  })
+  assert.equal(firstAdminNavPath(storage), '/admin/analytics')
+  const broken = memoryStorage({ [ADMIN_NAV_PREFS_STORAGE_KEY]: '{bad' })
+  assert.equal(firstAdminNavPath(broken), '/admin/posts')
 })

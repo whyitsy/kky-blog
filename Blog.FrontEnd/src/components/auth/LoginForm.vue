@@ -188,7 +188,7 @@ async function onSubmit() {
     if (typeof returnUrl === 'string' && returnUrl.startsWith('/')) {
       await router.replace(returnUrl)
     } else {
-      await router.replace({ name: res.role === 'Admin' ? 'admin-posts' : 'my-posts' })
+      await router.replace({ name: res.role === 'Admin' ? 'admin-home' : 'my-posts' })
     }
   } catch (e) {
     // 后端对「账号不存在/密码错误」统一返回 4010，不区分原因（防账号枚举）
