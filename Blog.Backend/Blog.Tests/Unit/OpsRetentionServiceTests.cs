@@ -5,7 +5,7 @@ using Moq;
 namespace Blog.Tests.Unit;
 
 /// <summary>
-/// Phase 3 运维/安全数据保留清理：请求指标 180 天、安全事件 180 天、
+/// 运维/安全数据保留清理：请求指标 180 天、安全事件 180 天、
 /// SSR 路由事件 90 天、操作审计 180 天；各表 cutoff 独立计算并可重入。
 /// </summary>
 public sealed class OpsRetentionServiceTests
@@ -155,4 +155,3 @@ public sealed class OpsRetentionServiceTests
         Assert.Equal(180, invalid.AuditLogRetentionDays);
     }
 }
-

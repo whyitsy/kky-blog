@@ -5,7 +5,7 @@ using Microsoft.AspNetCore.Http;
 namespace Blog.Tests.Unit;
 
 /// <summary>
-/// B11：SSR 内部只读令牌判定。只有 GET/HEAD + 单一正确令牌 + 非后台/认证路径才豁免限流；
+/// SSR 内部只读令牌判定。只有 GET/HEAD + 单一正确令牌 + 非后台/认证路径才豁免限流；
 /// 未配置令牌或任何其它情况一律不豁免（限流行为与原来一致）。
 /// </summary>
 public sealed class SsrInternalTokenTests

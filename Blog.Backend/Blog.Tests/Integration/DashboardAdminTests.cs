@@ -16,7 +16,7 @@ namespace Blog.Tests.Integration;
 /// <summary>
 /// 后台数据看板新增接口（content / seo / ops）集成测试：
 /// AdminOnly 权限矩阵、参数校验、内容存量/发布节奏/异常列表聚合、站内 SEO 占位 slug 与 sitemap 统计、
-/// 运维管道健康与 Phase 3 真实数据源（请求指标 / 安全事件 / 路由事件 / 审计日志）。
+/// 运维管道健康与真实数据源（请求指标 / 安全事件 / 审计日志）。
 /// 测试库被整个集合共享：凡全局计数都使用「播种前基线 + 增量」断言；自有种子用唯一标题/Id 定位。
 /// </summary>
 [Collection(BlogApiCollection.Name)]
@@ -562,7 +562,7 @@ public sealed class DashboardAdminTests
     // ------------------------------------------------------------------ 运维与安全
 
     [Fact]
-    public async Task Ops_采集管道健康_账号概览_Phase3已接入_真实数据源()
+    public async Task Ops_采集管道健康_账号概览_真实数据源()
     {
         var humanVisitor = Guid.NewGuid();
         var botVisitor = Guid.NewGuid();

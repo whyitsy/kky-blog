@@ -214,7 +214,7 @@ public sealed class SeoSlugTests
         // ViewCount 必须没有变化（by-slug 不计数、不写分析事件）
         Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
 
-        // 对照：旧 Id GET 也不再计数（A06 已切换：计数只来自事件物化，不再由 GET 自增）
+        // 对照：旧 Id GET 也不再计数（计数只来自事件物化，不再由 GET 自增）
         var byId = await _api.CallAsync<SeoPostDetail>(HttpMethod.Get, $"/api/posts/{published.Id}");
         Assert.Equal(HttpStatusCode.OK, byId.Status);
         Assert.Equal(0, await ViewCountInDatabaseAsync(published.Id));
