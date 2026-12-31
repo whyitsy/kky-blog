@@ -29,8 +29,6 @@ namespace Blog.Application.Services.Dashboard
         public const int MonthlyBuckets = 24;
 
         private const int StaticSitemapPageCount = 6;
-        private const string Phase3Available = "Phase 3 已接入";
-
         internal const string HistoricalViewsNote =
             "历史累计浏览为旧口径：来自 Posts.ViewCount（仅已发布文章），与新埋点 PV/文章打开/有效阅读口径独立，不能相加或互相换算。";
 
@@ -410,8 +408,6 @@ namespace Blog.Application.Services.Dashboard
                 range.FromUtc, range.ToUtc, range.Timezone, _options.RequestMetricsRetentionDays, ct);
             var securityEvents = await _opsQuery.GetSecurityEventsAsync(
                 range.FromUtc, range.ToUtc, _options.SecurityEventsRetentionDays, ct);
-            var seoRouteEvents = await _opsQuery.GetSeoRouteEventsAsync(
-                range.FromUtc, range.ToUtc, _options.SeoRouteEventsRetentionDays, 20, ct);
             var auditLogs = await _opsQuery.GetAuditLogsAsync(
                 range.FromUtc, range.ToUtc, _options.AuditLogRetentionDays, 20, ct);
 
@@ -427,9 +423,7 @@ namespace Blog.Application.Services.Dashboard
                 authorLinks,
                 requestMetrics,
                 securityEvents,
-                seoRouteEvents,
-                auditLogs,
-                new OpsSourcesDto(true, true, true, true, Phase3Available));
+                auditLogs);
         }
     }
 }

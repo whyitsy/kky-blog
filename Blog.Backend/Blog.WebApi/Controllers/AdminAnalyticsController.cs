@@ -112,9 +112,8 @@ namespace Blog.WebApi.Controllers
         }
 
         /// <summary>
-        /// 运维与安全页签：采集管道健康、账号/作者/第三方绑定概览，以及 Phase 3 已接入的
-        /// 请求指标（RequestMetrics）、安全事件（SecurityEvents）、SSR 路由事件（SeoRouteEvents，
-        /// 本接口按所选区间统计）、操作审计（AuditLogs）。
+        /// 运维与安全页签：采集管道健康、账号/作者/第三方绑定概览，以及
+        /// 请求指标（RequestMetrics）、安全事件（SecurityEvents）、操作审计（AuditLogs）。
         /// 不缓存（安全事件含保留期内完整 IP，仅 AdminOnly 可查）；不伪造数据。
         /// </summary>
         [HttpGet("ops")]

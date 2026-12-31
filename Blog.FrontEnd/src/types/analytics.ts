@@ -1,12 +1,5 @@
 /**
  * 后台数据看板类型（与管理端 `/api/admin/analytics/*` 聚合接口对齐）。
- *
- * 口径边界（与 docs/数据分析与图表方案.md §2.3 一致）：
- *  - PV/UV/会话/有效阅读/读完/搜索点击率来自第一方匿名事件聚合；
- *  - 内容页签的 `historicalViewCount` / `historicalViewTotal` 是旧口径 Posts.ViewCount；
- *  - SEO 只含站内 slug 统计与 sitemap/robots 状态，不含 Search Console/Bing/百度数据；
- *  - ops 的 Phase 3 四项数据源（请求指标/安全事件/SSR 路由事件/操作审计）已接入，
- *    来自独立表，不伪造数据；安全事件仅 Admin 可见，完整 IP 不缓存。
  */
 
 export interface AnalyticsRangeDto {
@@ -470,7 +463,7 @@ export interface DashboardSeoDto {
   listLimit: number
 }
 
-/* ------------------------------------------------------------------ 运维与安全（Phase 3 已接入） */
+/* ------------------------------------------------------------------ 运维与安全 */
 
 export interface PipelineHealthDto {
   totalEventCount: number
@@ -504,15 +497,6 @@ export interface OpsAuthorLinksDto {
   authorsWithoutAccount: number
 }
 
-/** Phase 3 数据源接入状态（全部已接入时 phase = "Phase 3 已接入"） */
-export interface OpsSourcesDto {
-  requestMetrics: boolean
-  securityEvents: boolean
-  seoRouteEvents: boolean
-  auditLogs: boolean
-  phase: string
-}
-
 /** 请求指标按站点时区自然日聚合的趋势点（4xx 不含 429） */
 export interface OpsRequestTrendDto {
   date: string
@@ -535,7 +519,7 @@ export interface OpsRequestRouteDto {
   maxDurationMs: number
 }
 
-/** 请求指标（WebApi 中间件 + SSR 上报；按小时桶聚合，4xx 不含 429） */
+/** 请求指标（按小时桶聚合，4xx 不含 429） */
 export interface OpsRequestMetricsDto {
   totalRequests: number
   clientErrors: number
@@ -565,7 +549,7 @@ export interface OpsSecurityIpDto {
   lastEventType: string | null
 }
 
-/** 安全事件（登录失败 / 限流）：AdminOnly、不缓存；完整 IP 仅在保留期内可见 */
+/** 安全事件（登录失败 / 限流） */
 export interface OpsSecurityEventsDto {
   totalEvents: number
   loginFailedCount: number
@@ -604,7 +588,5 @@ export interface DashboardOpsDto {
   authorLinks: OpsAuthorLinksDto
   requestMetrics: OpsRequestMetricsDto
   securityEvents: OpsSecurityEventsDto
-  seoRouteEvents: SeoRouteEventsDto
   auditLogs: OpsAuditLogsDto
-  sources: OpsSourcesDto
 }

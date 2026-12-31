@@ -61,19 +61,15 @@ public sealed class SeoCleanupAndOpsPhase3ContractTests
         foreach (var propertyName in new[]
                  {
                      "Pipeline", "Accounts", "ExternalLogins", "AuthorLinks",
-                     "RequestMetrics", "SecurityEvents", "SeoRouteEvents", "AuditLogs", "Sources",
+                     "RequestMetrics", "SecurityEvents", "AuditLogs",
                  })
         {
             Assert.Contains(propertyName, opsPropertyNames);
         }
-
-        foreach (var propertyName in new[] { "RequestMetrics", "SecurityEvents", "SeoRouteEvents", "AuditLogs" })
-        {
-            var property = typeof(OpsSourcesDto).GetProperty(propertyName);
-            Assert.NotNull(property);
-            Assert.Equal(typeof(bool), property!.PropertyType);
-        }
-        Assert.Equal(typeof(string), typeof(OpsSourcesDto).GetProperty("Phase")!.PropertyType);
+        // SSR 路由事件只在 SEO 接口返回，运维接口不重复返回；数据源接入状态字段已移除
+        Assert.DoesNotContain("SeoRouteEvents", opsPropertyNames);
+        Assert.DoesNotContain("Sources", opsPropertyNames);
+        Assert.Contains("SeoRouteEvents", typeof(DashboardSeoDto).GetProperties().Select(p => p.Name));
 
         using var db = NewModelOnlyContext();
         Assert.NotNull(db.Model.FindEntityType(typeof(RequestMetric)));
@@ -82,4 +78,3 @@ public sealed class SeoCleanupAndOpsPhase3ContractTests
         Assert.NotNull(db.Model.FindEntityType(typeof(AuditLog)));
     }
 }
-

@@ -35,12 +35,6 @@ const localZone = (() => {
 const generatedText = computed(() =>
   data.value ? formatDateTimeInZone(data.value.generatedAt, localZone) : '',
 )
-const lastModifiedText = computed(() =>
-  data.value?.sitemap.lastModified
-    ? formatDateTimeInZone(data.value.sitemap.lastModified, localZone)
-    : '—',
-)
-
 function fmtDate(iso: string | null): string {
   return formatDateTimeInZone(iso, localZone)
 }
@@ -56,7 +50,6 @@ const seoKpis = computed(() => {
       label: '已发布文章',
       value: formatNumber(p.publishedCount),
       note: `占位 slug 待回填 ${formatNumber(p.fallbackSlugCount)} 篇`,
-      hint: '共统计已发布且未软删的文章（草稿不计）；占位 slug 指仍为自动生成形态（post-xxxx）的 URL。可在本页「存量 slug 回填」用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
       tone: tone(p.fallbackSlugCount),
     },
     {
@@ -64,7 +57,6 @@ const seoKpis = computed(() => {
       label: '分类',
       value: formatNumber(t.categoryCount),
       note: `占位 slug 待回填 ${formatNumber(t.categoriesFallbackSlug)} 个`,
-      hint: '分类总数为当前未软删分类数；占位 slug 指仍为 category-xxxx 自动生成形态的分类。可在本页「存量 slug 回填」用 DeepSeek 回填。',
       tone: tone(t.categoriesFallbackSlug),
     },
     {
@@ -72,7 +64,6 @@ const seoKpis = computed(() => {
       label: '标签',
       value: formatNumber(t.tagCount),
       note: `占位 slug 待回填 ${formatNumber(t.tagsFallbackSlug)} 个`,
-      hint: '标签总数为当前未软删标签数；占位 slug 指仍为 tag-xxxx 自动生成形态的标签。可在本页「存量 slug 回填」用 DeepSeek 回填。',
       tone: tone(t.tagsFallbackSlug),
     },
     {
@@ -80,7 +71,6 @@ const seoKpis = computed(() => {
       label: '专栏',
       value: formatNumber(t.collectionCount),
       note: `缺 slug ${formatNumber(t.collectionsMissingSlug)} 个`,
-      hint: '专栏没有自动 fallback，按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。',
       tone: tone(t.collectionsMissingSlug),
     },
   ]
@@ -95,7 +85,6 @@ const missingSections = computed(() => {
       title: '仍为占位 slug 的文章',
       count: p.fallbackSlugCount,
       rows: p.fallbackSlug,
-      hint: '这些文章的 URL 仍是迁移/自动生成的占位形态（post-xxxxxxxxxxxx）。可在本页「存量 slug 回填」中用 DeepSeek 回填为语义化 slug；回填后旧占位 URL 不保留（无 SlugHistory）。',
       emptyText: '没有占位 slug，全部已回填',
     },
   ]
@@ -193,7 +182,7 @@ const seoRouteColumns = [
   { key: 'isBot', label: '机器人' },
 ]
 
-// ---------- 存量 slug 回填（AdminOnly，可能较慢） ----------
+// ---------- 存量 slug 回填 ----------
 const backfillBusy = ref(false)
 const backfillMsg = ref('')
 const backfillError = ref('')
@@ -250,11 +239,6 @@ async function runBackfill() {
         <button type="button" class="btn btn-ghost btn-sm" @click="reload">重试</button>
       </div>
 
-      <div class="banner banner-info seo-scope-note" role="note">
-        <strong>站内 SEO 数据</strong>：只统计本站文章占位 slug、分类/标签/专栏 slug、站点 SEO 配置状态、sitemap/robots 状态与 SSR 路由事件（301/404/410）。
-        按裁定 B14，<strong>未接入 Search Console / Bing / 百度的自动数据</strong>，本页不展示展示量、点击、CTR 或排名，也没有 GSC 图表。
-      </div>
-
       <div class="seo-meta-row">
         <AnalyticsMetaLine
           :updated-at="lastUpdated"
@@ -270,8 +254,7 @@ async function runBackfill() {
         <div class="panel-head">
           <div>
             <h2 id="seo-site-title" class="panel-title">站点 SEO 配置</h2>
-            <p class="panel-hint">
-              站点名称「{{ data.site.siteName }}」；只返回是否已配置。
+            <p class="seo-site-link">
               <RouterLink class="link" to="/admin/site">去「网站配置」完善站点描述/默认 OG 图</RouterLink>
             </p>
           </div>
@@ -287,9 +270,6 @@ async function runBackfill() {
 
         <div class="seo-subhead">
           <h3 class="seo-subtitle">内容与 slug 概览</h3>
-          <p class="panel-hint">
-            文章 / 分类 / 标签 / 专栏合计数量与占位（或缺失）slug 合并展示；占位明细与回填入口在下方。
-          </p>
         </div>
         <div class="kpi-grid seo-kpi-grid">
           <KpiCard
@@ -298,7 +278,6 @@ async function runBackfill() {
             :label="card.label"
             :value="card.value"
             :note="card.note"
-            :hint="card.hint"
             :tone="card.tone"
           />
         </div>
@@ -306,14 +285,10 @@ async function runBackfill() {
         <div class="seo-backfill">
           <div class="seo-backfill-head">
             <h3 class="seo-subtitle">存量 slug 回填</h3>
-            <p class="panel-hint">
-              用 DeepSeek 替换仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug；
-              人工设置过的 slug 不会被改动。可能耗时较久，可重复执行直到剩余为 0。
-            </p>
           </div>
           <p v-if="backfillMsg" class="banner banner-success">{{ backfillMsg }}</p>
           <p v-if="backfillError" class="banner banner-error">{{ backfillError }}</p>
-          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="panel-hint">
+          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="seo-remaining-hint">
             还有剩余项，可再次点击继续回填（本次每类最多处理 {{ backfillResult.limit }} 条）。
           </p>
           <div class="seo-backfill-actions">
@@ -329,10 +304,6 @@ async function runBackfill() {
           <div class="panel-head">
             <div>
               <h2 id="seo-links-title" class="panel-title">sitemap / robots</h2>
-              <p class="panel-hint">
-                公开端点为匿名访问、由 WebApi 动态生成；规范域名
-                {{ data.links.siteBaseUrl || '未配置（显示站内路径）' }}。
-              </p>
             </div>
           </div>
           <ul class="link-list">
@@ -345,9 +316,6 @@ async function runBackfill() {
               <a class="link mono" :href="data.links.robots" target="_blank" rel="noopener noreferrer">{{ data.links.robots }}</a>
             </li>
           </ul>
-          <p class="panel-hint">
-            sitemap 只含规范 slug 地址与公开内容，不含旧 GUID/草稿/软删/后台路径；缓存 10 分钟并在内容变更时主动失效，不宣称发布后即时可见。
-          </p>
         </section>
 
         <section class="panel" aria-labelledby="seo-sitemap-title">
@@ -357,9 +325,6 @@ async function runBackfill() {
                 sitemap URL 数
                 <span class="badge badge-pill badge-brand">{{ formatNumber(data.sitemap.urlCount) }}</span>
               </h2>
-              <p class="panel-hint">
-                与公开 /sitemap.xml 同一公开规则统计（站内数据）；最后内容修改时间 {{ lastModifiedText }}（浏览器本地时区）。
-              </p>
             </div>
           </div>
           <div class="parts-grid">
@@ -380,11 +345,6 @@ async function runBackfill() {
                 {{ formatNumber(data.seoRouteEvents.totalEvents) }} 条
               </span>
             </h2>
-            <p class="panel-hint">
-              来自 SeoRouteEvents 独立表（SSR 上报）；只记录状态、路径与跳转目标，不含 query/IP/UA；保留期
-              {{ formatNumber(data.seoRouteEvents.retentionDays) }} 天。计数为保留期内全量，最近事件按发生时间倒序展示最近
-              {{ data.seoRouteEvents.recentEvents.length }} 条，时间按浏览器本地时区（{{ localZone }}）展示。
-            </p>
           </div>
         </div>
         <div class="parts-grid seo-route-stats">
@@ -417,7 +377,6 @@ async function runBackfill() {
                   {{ formatNumber(section.count) }} 篇
                 </span>
               </h2>
-              <p class="panel-hint">{{ section.hint }}</p>
             </div>
           </div>
           <DataTable
@@ -447,9 +406,6 @@ async function runBackfill() {
                 待处理 {{ taxonomyIssueCount }} 个
               </span>
             </h2>
-            <p class="panel-hint">
-              分类/标签的 slug 仍为迁移/自动生成的占位形态（category-/tag- 开头 + 12 位 hex）时，可在本页「存量 slug 回填」中用 DeepSeek 回填；回填后旧占位 URL 不保留（无 SlugHistory）。专栏没有自动 fallback，仍按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。
-            </p>
           </div>
         </div>
         <DataTable
@@ -460,9 +416,6 @@ async function runBackfill() {
         />
       </section>
 
-      <p class="analytics-note">
-        说明：本页只读站内 slug 统计、站点 SEO 配置状态、公开 sitemap 统计与 SSR 路由事件；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
-      </p>
     </template>
   </div>
 </template>
@@ -529,8 +482,14 @@ async function runBackfill() {
   font-weight: 700;
   color: var(--text-strong);
 }
-.panel-hint {
+.seo-site-link {
   margin: var(--space-1) 0 0;
+  font: var(--text-caption);
+  color: var(--text-subtle);
+  line-height: 1.7;
+}
+.seo-remaining-hint {
+  margin: 0;
   font: var(--text-caption);
   color: var(--text-subtle);
   line-height: 1.7;
@@ -539,9 +498,6 @@ async function runBackfill() {
   margin: var(--space-2) 0 0;
   font: var(--text-caption);
   color: var(--text-subtle);
-}
-.seo-scope-note {
-  line-height: 1.7;
 }
 .seo-meta-row {
   display: flex;
@@ -679,11 +635,5 @@ async function runBackfill() {
   height: 260px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-}
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
 }
 </style>

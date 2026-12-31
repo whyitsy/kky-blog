@@ -603,27 +603,15 @@ public sealed class DashboardAdminTests
 
         var options = AnalyticsTestSupport.GetOptions(_fixture);
 
-        // Phase 3 四类数据源均已接入，不再有 NotAvailable 占位
-        Assert.True(data.Sources.RequestMetrics);
-        Assert.True(data.Sources.SecurityEvents);
-        Assert.True(data.Sources.SeoRouteEvents);
-        Assert.True(data.Sources.AuditLogs);
-        Assert.Equal("Phase 3 已接入", data.Sources.Phase);
-
-        // 各数据源保留期与配置一致，汇总字段与明细口径一致
+        // 各数据源保留期与配置一致，汇总字段与明细口径一致（SSR 路由事件只在 SEO 接口返回）
         Assert.Equal(options.RequestMetricsRetentionDays, data.RequestMetrics.RetentionDays);
         Assert.Equal(options.SecurityEventsRetentionDays, data.SecurityEvents.RetentionDays);
-        Assert.Equal(options.SeoRouteEventsRetentionDays, data.SeoRouteEvents.RetentionDays);
         Assert.Equal(options.AuditLogRetentionDays, data.AuditLogs.RetentionDays);
         Assert.Equal(
             data.RequestMetrics.TotalRequests,
             data.RequestMetrics.Trend.Sum(t => t.Requests));
         Assert.True(data.SecurityEvents.TotalEvents >=
             data.SecurityEvents.LoginFailedCount + data.SecurityEvents.RateLimitedCount);
-        Assert.Equal(
-            data.SeoRouteEvents.Redirect301Count + data.SeoRouteEvents.NotFound404Count
-            + data.SeoRouteEvents.Gone410Count,
-            data.SeoRouteEvents.TotalEvents);
         Assert.NotNull(data.AuditLogs.RecentEvents);
 
         // 空区间：不伪造 0 趋势/机器人占比
@@ -638,14 +626,11 @@ public sealed class DashboardAdminTests
         Assert.Equal(0, empty.Pipeline.Bots.BotPageViews);
         Assert.Equal(0, empty.Pipeline.Bots.HumanPageViews);
         Assert.Null(empty.Pipeline.Bots.BotRatio);
-        // Phase 3 数据源仍为已接入；区间内没有事件时返回空集而不是伪造数据
-        Assert.True(empty.Sources.RequestMetrics);
+        // 区间内没有事件/指标时返回空集而不是伪造数据
         Assert.Equal(0, empty.RequestMetrics.TotalRequests);
         Assert.Empty(empty.RequestMetrics.Trend);
         Assert.Equal(0, empty.SecurityEvents.TotalEvents);
         Assert.Empty(empty.SecurityEvents.RecentEvents);
-        Assert.Equal(0, empty.SeoRouteEvents.TotalEvents);
-        Assert.Empty(empty.SeoRouteEvents.RecentEvents);
         Assert.Equal(0, empty.AuditLogs.TotalEvents);
         Assert.Empty(empty.AuditLogs.RecentEvents);
     }
@@ -840,8 +825,6 @@ public sealed record ExternalLoginResponse(string Provider, int BindingCount, Da
 
 public sealed record AuthorLinksResponse(int AuthorCount, int LinkedAuthorCount, int AuthorsWithoutAccount);
 
-public sealed record OpsSourcesResponse(bool RequestMetrics, bool SecurityEvents, bool SeoRouteEvents, bool AuditLogs, string Phase);
-
 public sealed record OpsRequestTrendResponse(
     string Date,
     int Requests,
@@ -920,6 +903,4 @@ public sealed record DashboardOpsResponse(
     AuthorLinksResponse AuthorLinks,
     OpsRequestMetricsResponse RequestMetrics,
     OpsSecurityEventsResponse SecurityEvents,
-    SeoRouteEventsResponse SeoRouteEvents,
-    OpsAuditLogsResponse AuditLogs,
-    OpsSourcesResponse Sources);
+    OpsAuditLogsResponse AuditLogs);

@@ -235,14 +235,6 @@ namespace Blog.Application.Services.Dashboard
 
     public sealed record OpsAuthorLinksDto(int AuthorCount, int LinkedAuthorCount, int AuthorsWithoutAccount);
 
-    /// <summary>Phase 3 数据源接入状态（全部已接入）</summary>
-    public sealed record OpsSourcesDto(
-        bool RequestMetrics,
-        bool SecurityEvents,
-        bool SeoRouteEvents,
-        bool AuditLogs,
-        string Phase);
-
     public sealed record OpsRequestTrendDto(
         string Date,
         int Requests,
@@ -325,7 +317,5 @@ namespace Blog.Application.Services.Dashboard
         OpsAuthorLinksDto AuthorLinks,
         OpsRequestMetricsDto RequestMetrics,
         OpsSecurityEventsDto SecurityEvents,
-        SeoRouteEventsDto SeoRouteEvents,
-        OpsAuditLogsDto AuditLogs,
-        OpsSourcesDto Sources);
+        OpsAuditLogsDto AuditLogs);
 }

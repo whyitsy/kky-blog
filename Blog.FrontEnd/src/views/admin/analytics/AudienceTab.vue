@@ -238,7 +238,7 @@ const geoSampleSmall = computed(() => {
 const newVsReturningCard = computed(() => {
   const n = data.value?.newVsReturning
   const total = newVsReturningTotal.value
-  if (!data.value || !hasData.value) return { value: '—', note: '埋点上线后开始积累' }
+  if (!data.value || !hasData.value) return { value: '—', note: '暂无数据' }
   if (total === 0) return { value: '—', note: '暂无访客' }
   if (!sampleSufficient(total)) return { value: '—', note: `样本不足（${formatNumber(total)} 位访客）` }
   return { value: formatPercent(n?.newRatio ?? null), note: `新访客 ${formatNumber(n?.newVisitors ?? 0)} / 回访 ${formatNumber(n?.returningVisitors ?? 0)}` }
@@ -271,42 +271,36 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
         :timezone="data.timezone"
         :data-since="data.dataSince"
         :updated-at="lastUpdated"
-        :extra="data.hasData ? '' : '区间内暂无事件数据（埋点上线后开始积累）'"
       />
 
       <div class="kpi-grid">
         <KpiCard
           label="新访客"
           :value="hasData ? formatNumber(data.newVsReturning.newVisitors) : '—'"
-          :note="hasData ? newVsReturningNote : '埋点上线后开始积累'"
-          hint="统计区间开始前 180 天内无事件的 VisitorId 视为新访客；Cookie 清除/换设备会重复计新访客。"
+          :note="hasData ? newVsReturningNote : '暂无数据'"
           tone="brand"
         />
         <KpiCard
           label="回访访客"
           :value="hasData ? formatNumber(data.newVsReturning.returningVisitors) : '—'"
-          :note="hasData ? newVsReturningNote : '埋点上线后开始积累'"
-          hint="统计区间开始前 180 天内有事件记录的 VisitorId 视为回访；数据历史不足 180 天时标注「基于已记录历史」。"
+          :note="hasData ? newVsReturningNote : '暂无数据'"
         />
         <KpiCard
           label="新访客占比"
           :value="newVsReturningCard.value"
           :note="newVsReturningCard.note"
-          hint="新访客 ÷ 区间 UV；样本不足 30 位访客时不显示百分比。"
           tone="brand"
         />
         <KpiCard
           label="有效阅读时长中位数"
           :value="hasData ? dwellMedianText : '—'"
-          :note="hasData ? `均值 ${dwellAverageText}` : '埋点上线后开始积累'"
-          hint="有效阅读（停留 ≥10 秒或滚动 ≥25%）的离页 dwell 中位数与均值；长尾明显，优先看中位数。"
+          :note="hasData ? `均值 ${dwellAverageText}` : '暂无数据'"
           tone="success"
         />
         <KpiCard
           label="文章打开"
           :value="hasData ? formatNumber(funnelOpens) : '—'"
-          :note="hasData ? funnelRateText : '埋点上线后开始积累'"
-          hint="target_type=post 的 page_view；有效阅读 = 离页且停留 ≥10 秒或滚动 ≥25%；读完 = 滚动 ≥90%（嵌套口径）。"
+          :note="hasData ? funnelRateText : '暂无数据'"
           tone="success"
         />
       </div>
@@ -314,12 +308,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="设备 / 浏览器 / 操作系统"
-          hint="PV=非机器人 page_view，UV=区间内去重访客；按维度切换查看 Top 5 + 其他，完整明细可切表格。"
           :loading="loading"
           :error="error"
           :empty="deviceEmpty"
           empty-title="暂无设备数据"
-          empty-text="埋点上线后开始积累；设备/浏览器/系统由服务端解析 UA 得到。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -346,12 +339,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
 
         <ChartPanel
           title="新访客 vs 回访"
-          :hint="`新访客 = 区间开始前 180 天内无事件记录；${newVsReturningNote}。`"
           :loading="loading"
           :error="error"
           :empty="newVsReturningTotal === 0"
           empty-title="暂无访客数据"
-          empty-text="埋点上线后开始积累；新访客判定基于已记录历史。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -365,12 +357,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="阅读漏斗（打开 → 有效阅读 → 读完）"
-          :hint="`嵌套口径：打开 ≥ 有效阅读 ≥ 读完；有效阅读=离页且停留 ≥10 秒或滚动 ≥25%，读完=滚动 ≥90%；${funnelRateText}。`"
           :loading="loading"
           :error="error"
           :empty="funnelEmpty"
           empty-title="暂无文章打开记录"
-          empty-text="需要文章 page_view 与 page_leave 事件才能计算有效阅读/读完；没有离页事件不猜测。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -382,12 +373,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
 
         <ChartPanel
           title="阅读时长分布（离页 dwell）"
-          :hint="`按 page_leave 的 dwellMs 分桶统计（离页事件总数 ${formatNumber(dwellTotal)}）；中位数 ${dwellMedianText}，均值 ${dwellAverageText}；极端值在最后一桶封顶。`"
           :loading="loading"
           :error="error"
           :empty="dwellEmpty"
           empty-title="暂无离页时长数据"
-          empty-text="reader 离开页面时才会上报 page_leave；没有离页事件时显示为空。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -400,12 +390,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
 
       <ChartPanel
         title="活跃时段热力图（星期 × 小时）"
-        :hint="`按站点时区（${data.timezone}）统计非机器人 page_view；共 ${formatNumber(activeHourTotal)} 次；样本 <30 时默认表格视图，避免小样本热力图误导。`"
         :loading="loading"
         :error="error"
         :empty="activeHourEmpty"
         empty-title="暂无活跃时段数据"
-        empty-text="埋点上线后开始积累；没有事件时不绘制全 0 热力图。"
+        empty-text="暂无数据"
         :has-data="Boolean(data)"
         :default-view="activeHourSampleSmall ? 'table' : 'chart'"
         @retry="reload"
@@ -421,12 +410,11 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
 
       <ChartPanel
         title="地域 Top（离线 IP 地理）"
-        hint="地域来自离线 IP 库（仅解析 IPv4；IPv6/内网地址无地域信息），不做地图可视化；样本 <30 时默认表格。"
         :loading="loading"
         :error="error"
         :empty="geoEmpty"
         empty-title="暂无地域数据"
-        empty-text="离线 IP 库未命中、内网访问或 IPv6 地址没有地域信息；不伪造地区。"
+        empty-text="暂无数据"
         :has-data="Boolean(data)"
         :default-view="geoSampleSmall ? 'table' : 'chart'"
         @retry="reload"
@@ -453,10 +441,6 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
         </template>
       </ChartPanel>
 
-      <p class="analytics-note">
-        说明：跳出会话/跳出率当前聚合接口未提供（缺少会话级离页判定），本页不展示估算值。
-        比率类指标样本不足 {{ RATE_SAMPLE_THRESHOLD }} 时显示「样本不足」；所有时间分桶按站点时区 {{ data.timezone }} 计算。
-      </p>
     </template>
   </div>
 </template>
@@ -571,11 +555,5 @@ const dwellAverageText = computed(() => formatDurationMs(data.value?.validReadDw
   height: 260px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-}
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
 }
 </style>
