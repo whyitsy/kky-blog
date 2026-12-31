@@ -1,6 +1,6 @@
 # Aurora 主题设计说明（极光霓虹）
 
-> 本文件由原 `参考设计规范/design-system-v2.md` 吸收而来，是 **aurora 主题**的设计说明。
+> 本文件是 **aurora 主题**的设计说明。
 > 通用 Token 契约与主题插件机制见 [docs/主题系统设计.md](../../../../../docs/主题系统设计.md)；
 > 主题实现见 `src/ui/themes/aurora/`。
 
@@ -148,7 +148,7 @@ DOM 契约：`<html data-ui-theme="aurora" data-color-mode="dark">`。
 
 - 背景 `bg-surface`；边框 1px `border-subtle`；圆角 `radius-lg`；
   阴影按层级使用 `shadow-sm` / `shadow-md`。
-- 文章卡片封面与正文的衔接参考 `workspace/Blog` 的 ArticleCard：正文整体上移 64px
+- 文章卡片封面与正文的衔接：正文整体上移 64px
   压住封面底部，并在自身背景上铺「透明 → `bg-surface`」的竖向渐变，让封面在底部
   自然淡入内容区，文字落在渐变末端的实底上。不做内缩/圆角/落影的独立面板，
   卡片始终是一张连续的面板。
@@ -172,11 +172,11 @@ DOM 契约：`<html data-ui-theme="aurora" data-color-mode="dark">`。
 - 首页的导航跟随 `container-wide`（1600），左右边缘与文章网格对齐；页脚容器同样
   放宽到 1600。内页保持 `container`（1200），导航宽度切换时带 250ms 过渡。
 - 页脚保持「品牌靠左 / 统计靠右」；备案信息收进同一个 `footer-inner` 的中间列，
-  用三栏栅格保证它在容器正中，避免原先单独一行时中间空出一段。
+  用三栏栅格保证它在容器正中。
   `<1200px`（平板）时备案另起一行居中，`≤767px`（手机）时整体居中堆叠、统计排成 2×2。
 - Logo：渐变圆形 + 紫色发光阴影。
 - 操作按钮：胶囊描边样式。
-- 主题/配色切换由全局 ThemeSwitcher 提供，导航内不再重复。
+- 主题/配色切换由全局 ThemeSwitcher 提供，导航内不重复。
 
 ---
 
@@ -226,10 +226,10 @@ foundation 的 `body` 以 `background-attachment: fixed` 绘制（固定视口�
 ### 7.4 主题私有遮罩 Token
 
 - `--post-hero-mask`：文章头图遮罩。
-- 首页 Hero 不再使用整屏遮罩：背景图直接铺满，文字可读性由局部 `text-shadow`
+- 首页 Hero 不使用整屏遮罩：背景图直接铺满，文字可读性由局部 `text-shadow`
   （副标题）和胶囊底色（下滑按钮）保证；导航栏在未滚动时用主题底色渐隐层托底。
 
-组件直接 `background: var(--post-hero-mask)`，不再写 `[data-theme='light']` 分支。
+组件直接 `background: var(--post-hero-mask)`，不依赖 `[data-theme='light']` 分支。
 
 ### 7.5 默认封面（`.cover-fallback`）
 
@@ -239,7 +239,7 @@ foundation 的 `body` 以 `background-attachment: fixed` 绘制（固定视口�
 - 底色：`--bg-sunken → --bg-surface` 的低对比线性渐变；
 - 极光：左上青、右下粉各一层弱 radial（`color-mix` 约 20%/16%），亮色下自动变淡；
 - 质感：30px 细网格线（`color-mix(--text-strong 4%)`），避免整块死板；
-- 不再使用整块高饱和「青→紫→粉」渐变：默认封面应该退到内容后面，只留 aurora 的氛围。
+- 不使用整块高饱和「青→紫→粉」渐变：默认封面退到内容后面，只留 aurora 的氛围。
 
 换配色时不需要改这里：所有颜色都从 Token 派生。
 
@@ -279,11 +279,11 @@ foundation 的 `body` 以 `background-attachment: fixed` 绘制（固定视口�
    最短显示 420ms，避免命中缓存时只闪一下。渲染是一条 3px 的极光渐变细条，
    压在导航之上（`--z-progress`）。不引 nprogress 依赖，行为与视觉都可控。
 2. **页面切换过渡**（`reset.css` 的 `.page-*`）：三个 Layout 的 `RouterView` 统一用
-   `name="page" mode="out-in"`。旧页面 160ms 淡出并轻微上移，新页面从下方 16px 处
+    `name="page" mode="out-in"`。离开的页面 160ms 淡出并轻微上移，进入的页面从下方 16px 处
    320ms 淡入，`--ease-out-expo` 收尾。只动 `opacity/transform`，不触发布局重排；
    动画结束后 `transform` 回到 `none`，不会给页面内的 `position: fixed` 元素制造包含块。
 
-首页 Hero 的大图背景**保持完整**，不做渐隐/遮罩（按需求：大图背景不需要过渡）；
+首页 Hero 的大图背景**保持完整**，不做渐隐/遮罩；
 内容区顶部只保留一层静态极光柔光（`.home-section::before`）补充背景层次。
 文章卡片内部的封面→正文过渡见 6.2 卡片。
 

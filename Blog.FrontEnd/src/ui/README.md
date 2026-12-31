@@ -28,7 +28,7 @@ ui/
 3. **主题包内部不要 import `@/ui` barrel**（会与 `ui/index.ts` 注册主题形成静态环），
    用具名模块：`@/ui/runtime/store`、`@/ui/contracts/pages`、`@/ui/components/SiteLogo.vue`。
 
-## 新增一个主题
+## 添加主题
 
 1. 新建 `src/ui/themes/<id>/`：
    - `tokens.css`：在 `[data-ui-theme='<id>'][data-color-mode='<mode>']` 下覆盖需要改的
@@ -60,6 +60,6 @@ ui/
 ```bash
 cd Blog.FrontEnd
 npm run build                        # vue-tsc -b && vite build
-npm test                             # node:test：markdown / 主题 / SEO / 分析等；25 个文件 207 个用例（2026-12-31）
+npm test                             # node:test：markdown / 主题 / SEO / 分析等；25 个文件 207 个用例
 npm run build:server && npm run test:ssr   # 改了 SSR 入口/服务端渲染时再跑
 ```

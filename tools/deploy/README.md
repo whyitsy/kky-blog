@@ -1,18 +1,9 @@
 # 部署 · `tools/deploy/deploy.sh`
 
-> 最后核对：2026-12-31。v0.7.0（commit `036dba5`）已发布并部署；CI 自动部署保持默认超时
-> （deploy 作业 `timeout-minutes: 15`、`appleboy/ssh-action` 默认 `command_timeout: 10m`），见 §3.1。
-> 2026-12-31 本地改动（尚未发布）：移除文章级 SEO 字段并接入 Phase 3 运维/安全数据源；四表随应用启动迁移自动创建，
-> 无需新表初始化；无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR → WebApi 内部上报；
-> `/api/internal/` 仅容器内网可达（Nginx 公网返回 404）。
-> 同日移除 RSS（`/rss.xml` 端点与 Nginx 路由，保留 `/sitemap.xml`、`/robots.txt`）与站长验证码；
-> 新迁移 `20261231101444_RemoveSiteVerificationConfigs` 随应用启动自动清理 `SiteConfigs` 中的旧验证码配置行
-> （不可逆，`Down` 为空操作），无需手工执行 SQL；SEO 页签布局同步调整。详见 [../../docs/阶段二交付说明.md](../../docs/阶段二交付说明.md) §14、§15。
-
 一个入口，五个命令。本地 `build`，服务器 `init` / `update` / `https` / `status`。
 
 ```
-本地（仓库根目录）      deploy.sh build [webapi|nginx|ssr|all]
+本地（仓库根目录）      deploy.sh build [webapi|nginx|ssr|all]      默认构建 webapi / nginx / ssr 三个应用镜像
 服务器（/opt/blog）     deploy.sh init <镜像包.tar.gz> <域名> [邮箱]
                        deploy.sh update <完整 commit sha> [--check]
                        deploy.sh https <域名> [邮箱]
@@ -21,41 +12,40 @@
 
 镜像契约：**tag 就是 commit sha**（不可变，永不使用 `:latest` 部署）。
 `ghcr.io/<owner>/<repo>-webapi:<sha>`、`ghcr.io/<owner>/<repo>-nginx:<sha>`、
-`ghcr.io/<owner>/<repo>-ssr:<sha>`（公开页 SSR Node 服务）。
+`ghcr.io/<owner>/<repo>-ssr:<sha>`（公开页 SSR Node 服务）。当前仓库为 `whyitsy/kky-blog`，服务器 `.env` 的 `IMAGE_PREFIX` 决定实际前缀。
 
 ---
 
 ## 1. 端到端流程
 
-```
+```text
 ① 开发
-   改代码 ──push──► PR ──► CI 四作业并行（卫生 / 前端+单测+SSR 冒烟 / 后端+测试 / 依赖扫描）
+   改代码 ──push──► PR ──► CI 四作业并行（卫生 / 前端 / 后端 / 依赖安全扫描）
                                 │
                      合并进 main（只到 ② 为止，★ 不部署）
                                 ▼
-② CI 发布镜像（publish 作业：卫生、前端、后端三个检查作业全绿之后才跑；依赖扫描只报告不阻断）
+② CI 发布镜像（publish：卫生、前端、后端三个检查作业全绿之后才跑；依赖扫描只报告不阻断）
    构建 webapi + nginx + ssr ──► 推 GHCR
-   tag = <commit-sha>（不可变），另加人读的 v0.0.0-main.<短sha>
-   ★ 推 v* 版本 tag 时额外移动 :latest，并继续往下走 ③
-   （main 的运行可被新推送取消，所以它只是"尽力而为"的镜像；要确定的镜像就发版）
+   tag = <commit-sha>（不可变），另加人读版本号（vX.Y.Z 或 main 的 v0.0.0-main.<短sha>）
+   ★ 仅推 v* 版本 tag 时额外移动 :latest，并继续往下走 ③
+   （main 的运行可被新推送取消，所以它只是“尽力而为”的镜像；要确定的镜像就发版）
                                 │
-                    推 v* 版本 tag ──► ★ 这是唯一的部署入口
+                    推 v* 版本 tag ──► ★ 唯一的自动部署入口
                                 ▼
-③ CI 自动部署（deploy 作业：publish 成功之后，且**只有推 v* tag 才会跑**）
+③ CI 自动部署（deploy：publish 成功之后，且**只有推 v* tag 才会跑**）
    ├─ 把仓库里的 docker-compose*.yml + tools/deploy/deploy.sh 同步到 /opt/blog
-   │    （以后不必靠人记住"改了脚本要 scp"）
    ├─ SSH 执行 deploy.sh update <sha> —— 也就是下面 ④ 这一组动作
    └─ 从公网核对 /api/version 报出的就是这次 sha，并校验首页 SSR 200 且含 title/canonical（缺一项就红）
    （合并进 main、PR 与手动触发都不会走到这里；首次部署也不会 —— 见 ⑤）
                                 │
                                 ▼
-④ 服务器更新（几 MB，只拉变化的层）
+④ 服务器更新（只拉变化的层）
    deploy.sh update <sha>
      ├─ 从 GHCR 拉三个镜像（webapi / nginx / ssr）
      ├─ 写 .env 的 WEBAPI_IMAGE / NGINX_IMAGE / SSR_IMAGE
      ├─ docker compose up -d webapi ssr nginx
      ├─ restart nginx        ← 否则 502（见 §7）
-     └─ 校验 /health、SSR /healthz（容器内）与"容器真的在跑这个镜像"
+     └─ 校验 /health、SSR /healthz（容器内）与“容器真的在跑这个镜像”
 
 ⑤ 首次部署（一次性，走 ④ 之外的本地打包路径）
    本地   deploy.sh build all            →  dist-images/blog-images-<时间戳>.tar.gz
@@ -64,22 +54,28 @@
           tools/deploy/deploy.sh → /opt/blog/tools/deploy/   ← ⚠️ 路径不能变，CI 就在那里找它
    服务器 deploy.sh init <包> <域名>
      ├─ swap（2G 机器必须，自动建 + 写 fstab）
-     ├─ 生成 .env（密钥在服务器现生成，含 SSR_INTERNAL_TOKEN）
+     ├─ 生成 .env（密钥在服务器现生成，含 ANALYTICS_VISITOR_HASH_SECRET / SSR_INTERNAL_TOKEN）
      ├─ docker load → compose up -d → 等 /health 与 SSR /healthz（容器内）
+     ├─ 校验 webapi / ssr 的容器内存上限
      └─ 装 Caddy + 写 Caddyfile + reload → HTTPS 生效
 ```
+
+当前 CI 检查规模：前端类型检查 + `npm test`（207 项 / 25 个测试文件）+ Vite 构建 + SSR 服务端构建 + SSR 冒烟（63 项）；后端格式检查 + Release 编译 + 全部测试（608 项：Unit 389 / Integration 201 / Images 18，含真实 PostgreSQL/Redis 集成测试）+ 覆盖率；依赖安全扫描只报告、不阻断。
+
+当前部署相关的系统行为：
+
+- 应用启动时自动执行 EF 迁移：建表、索引与数据清理（迁移中的数据清理不可逆）；运维与安全相关表（`RequestMetrics` / `SecurityEvents` / `SeoRouteEvents` / `AuditLogs`）由迁移创建，**无需手工建表或执行 SQL**。
+- `SSR_INTERNAL_TOKEN` 同时用于 SSR 调用公开只读接口的限流豁免与内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`）；Nginx 公网对 `/api/internal/` 与 `/healthz` 一律返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。
+- Nginx 的 SEO 端点为 `/robots.txt` 与 `/sitemap.xml`；当前不提供 `/rss.xml` 路由。
 
 ---
 
 ## 2. 首次部署
 
-**服务器要求**：Ubuntu 24.04，2 核 2G 起，磁盘 ≥15 GB；后续 `update` 需能连 GHCR（`build all` 首装已带上 PG/Redis 镜像，不需要连 Docker Hub）。
+**服务器要求**：Ubuntu 24.04，2 核 2G 起，磁盘 ≥15 GB；`update` 需能连 GHCR（`build all` 首装已带上 PG/Redis 镜像，不需要连 Docker Hub）。
 swap 由 `init` 自动创建（2G 内存没有 swap 时，PG 做 VACUUM / 大排序会被内核 OOM Kill），不用手工做。
 
-> 选型时的排序是 **带宽 > 月流量包 > 磁盘 ≥ 内存 > 核数**：同样写"2 核 2G"，
-> 不同套餐的带宽能差几十倍，而核数是这里最不重要的指标（实测 p95 只有 2~8 ms）。
-> 内地节点用域名必须 ICP 备案，香港节点免备案但延迟 70~120 ms；
-> 镜像选 Ubuntu 24.04 LTS（**不要**带面板的应用镜像），并确认机器有快照功能。
+> 选型建议：带宽 > 月流量包 > 磁盘 ≥ 内存 > 核数；镜像选 Ubuntu 24.04 LTS（**不要**带面板的应用镜像），并确认机器有快照功能。内地节点用域名需要 ICP 备案，香港节点免备案但延迟更高。
 
 ```bash
 # ① 本地：构建并打包（build all 会把 PG / Redis 镜像也带上，服务器就不用连 Docker Hub）
@@ -93,27 +89,25 @@ scp tools/deploy/deploy.sh <用户>@<服务器>:/opt/blog/tools/deploy/
 
 # ③ 服务器：一条命令装完
 cd /opt/blog
-IMAGE_PREFIX=ghcr.io/<owner>/<repo> bash tools/deploy/deploy.sh init blog-images-<时间戳>.tar.gz www.blog.example.com
+IMAGE_PREFIX=ghcr.io/whyitsy/kky-blog bash tools/deploy/deploy.sh init blog-images-<时间戳>.tar.gz www.kkynet.site
 ```
 
 `IMAGE_PREFIX` 只有配了它，以后才能用 `update` 走 GHCR；不配也能用，但 `.env` 里是 `CHANGE_ME` 占位，`update` 会直接报错提醒你补。
 
 跑完还有两件事（脚本末尾也会打印）：
 1. **立刻改掉种子管理员密码**（`admin@example.com / Admin@12345` 是公开的），改完用旧密码再登录一次，必须失败。
-2. 后续更新用 `bash tools/deploy/deploy.sh update <完整 sha>`；站点只监听 `127.0.0.1:8080`，公网访问靠 Caddy（`init` 已经配好）。
+2. 之后更新用 `bash tools/deploy/deploy.sh update <完整 sha>`；站点只监听 `127.0.0.1:8080`，公网访问靠 Caddy（`init` 已经配好）。
 
-**一次性设置**：GHCR 上的 package 默认私有，第一次推完镜像后去
-GitHub → Packages → 对应 package → Settings → visibility 改成 **public**（服务器才能免登录拉取）。
+**一次性设置**：GHCR 上的 package 默认私有，第一次推完镜像后去 GitHub → Packages → 对应 package → Settings → visibility 改成 **public**（服务器才能免登录拉取）。
 
 ---
 
 ## 3. 日常更新
 
-**这一步现在是自动的**：`deploy` 作业在**推 `v*` 版本 tag**、且三个检查作业全绿、镜像推送成功之后替你执行它，
-并会在跑之前把本仓库的 `docker-compose*.yml` 与 `tools/deploy/deploy.sh` 同步到服务器。
-⚠️ **合并进 `main` 不会部署**（只发布镜像）—— 上线只有"推 tag"这一个入口，见 §1 第 ③ 步。
+**自动部署**：`deploy` 作业在**推 `v*` 版本 tag**、且卫生/前端/后端三个检查作业全绿、镜像推送成功之后执行 `update`，并会在跑之前把本仓库的 `docker-compose*.yml` 与 `tools/deploy/deploy.sh` 同步到服务器。
+⚠️ **合并进 `main` 不会部署**（只发布镜像）—— 上线只有“推 tag”这一个入口，见 §1 第 ③ 步。
 手工跑只在这几种情况需要：排查部署问题、CI 挂了但要紧急上线、或先 `--check` 探一下能不能拉到。
-首次发布包含较大/新增镜像的版本时，先看 §3.1（大镜像/慢网络的拉取上限与处理）。
+发布包含较大镜像或新基础镜像时，先看 §3.1（大镜像/慢网络的拉取上限与处理）。
 
 ```bash
 # sha 从发布那个 tag 的运行摘要里抄
@@ -124,21 +118,18 @@ bash tools/deploy/deploy.sh update <完整 sha> --check
 ```
 
 只接受**完整** sha：短 sha 在 registry 里没有对应 tag。
-失败时 `.env` 不会写入半成品镜像变量 —— 脚本先拉取成功，再改 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE`；
-缺失的分析/SSR 令牌会在拉取前补齐并保留。
+脚本先拉取成功，再把 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE` 写入 `.env`；拉取失败时 `.env` 不会留下半成品镜像变量。缺失的 `ANALYTICS_VISITOR_HASH_SECRET` / `SSR_INTERNAL_TOKEN` 会在拉取前补齐并保留；缺少 `SITE_PUBLIC_BASE_URL` 时脚本会报错停止。
 
-应用启动时自动执行 EF 迁移：Phase 3 四表（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）随迁移自动创建，**无需新表初始化或额外部署步骤**；同时删除文章级 SEO 列（`Posts.SeoTitle`/`MetaDescription`/`OgImage`）；`20261231101444_RemoveSiteVerificationConfigs` 删除 `SiteConfigs` 中的三个站长验证码旧键行（不可逆，`Down` 为空操作）。无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于 SSR 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`），Nginx 公网对 `/api/internal/` 一律返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。RSS 端点与 Nginx `location = /rss.xml` 已移除，`/sitemap.xml` 与 `/robots.txt` 保留。
+应用启动时自动执行 EF 迁移，无需新表初始化脚本或额外部署步骤；迁移中的数据清理不可逆。`SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`）；Nginx 公网对 `/api/internal/` 返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。
 
 ### 3.1 大镜像/慢网络：自动部署的 10 分钟拉取上限
 
-CI 的自动部署**使用 GitHub/Action 默认超时，不额外延长**：
+CI 的自动部署**使用 GitHub Action 默认超时，不额外延长**：
 
 - `appleboy/ssh-action` 的 `command_timeout` 默认 **10m**；
 - `deploy` 作业的 `timeout-minutes` 为 **15m**。
 
-首次发布包含新镜像/新基础镜像的版本，或服务器到 GHCR 的网络较慢时，`docker compose pull` 可能超过 10 分钟。
-此时 Actions 日志会在 `==> 从 GHCR 拉取 <sha>` 之后报 `Run Command Timeout`。
-例如 v0.7.0 首次加入 SSR，三个镜像合计约 275 MiB，部署作业就因此在拉取阶段被终止。
+当发布的镜像较大、包含新基础镜像，或服务器到 GHCR 的网络较慢时，`docker compose pull` 可能超过 10 分钟。此时 Actions 日志会在 `==> 从 GHCR 拉取 <sha>` 之后报 `Run Command Timeout`。
 
 这**不是应用部署失败**：
 
@@ -191,9 +182,7 @@ tail -f /tmp/deploy-<sha>.log
 bash tools/deploy/deploy.sh update <上一个 sha>
 ```
 
-⚠️ **只回滚应用，不回滚数据库结构。** 应用启动时会自动跑 EF 迁移，而旧镜像不会把表结构改回去。
-本项目**没有备份功能**（个人项目，刻意不做）：表结构变更只能自己想清楚再上，出问题手工处理。
-Phase 3 四表与文章级 SEO 列移除同样只向前迁移；四表由启动迁移自动创建，无需人工建表；`RemoveSiteVerificationConfigs` 删除的旧验证码配置行不会回滚恢复。
+⚠️ **只回滚应用，不回滚数据库结构。** 应用启动时会自动跑 EF 迁移，而旧镜像不会把表结构改回去；迁移中的数据清理也不会恢复。仓库不提供自动备份功能，涉及迁移的发布前请按 [docs/部署手册.md](../../docs/部署手册.md) §4.5 手工备份，出问题手工处理。
 
 用本地打包路径部署的，还可以用时间戳 tag 回滚（三个镜像一起回滚，保持版本兼容）：
 
@@ -208,21 +197,18 @@ docker compose up -d --force-recreate webapi nginx ssr
 ## 5. HTTPS / 换域名
 
 ```bash
-bash tools/deploy/deploy.sh https www.blog.example.com [you@example.com]
+bash tools/deploy/deploy.sh https www.kkynet.site [you@example.com]
 ```
 
-脚本做四件事：装 Caddy（已装则跳过）→ 写 `/etc/caddy/Caddyfile`（规范域名反代到 `127.0.0.1:8080`）
-→ `caddy validate` → `systemctl reload caddy`。证书的申请与续期由 Caddy 自动完成。
+脚本做四件事：装 Caddy（已装则跳过）→ 写 `/etc/caddy/Caddyfile`（规范域名反代到 `127.0.0.1:8080`）→ `caddy validate` → `systemctl reload caddy`。证书的申请与续期由 Caddy 自动完成。
 
-**规范域名**：本项目取 `www.kkynet.site`。以 `www.` 开头的域名传给 `https`/`init` 时，脚本会自动为裸域
-（`kkynet.site`）添加 `redir https://www.kkynet.site{uri} permanent`（以及 HTTP→HTTPS 由 Caddy 自动处理）；
-`SITE_PUBLIC_BASE_URL` 必须与此规范域名一致。
+**规范域名**：当前生产取 `www.kkynet.site`。以 `www.` 开头的域名传给 `https`/`init` 时，脚本会自动为裸域（`kkynet.site`）添加 `redir https://www.kkynet.site{uri} permanent`（HTTP→HTTPS 由 Caddy 自动处理）；`SITE_PUBLIC_BASE_URL` 必须与此规范域名一致。
 
-前置条件：**规范域名与裸域的 A 记录都已指向这台机器**（Let's Encrypt 要回连验证），
-并且防火墙与云厂商安全组都放行 **80 / 443** 两个端口（裸域重定向同样需要证书）。
+换域名时还需要把服务器 `.env` 的 `SITE_PUBLIC_BASE_URL` 设置为 `https://<新域名>`，再重建 `webapi` 与 `ssr`；`IMAGE_PREFIX` 与镜像地址不受域名影响。
 
-> 反代之后容器 nginx 看到的对端会变成宿主机，「每 IP 限流」会退化成全站共用一个桶。
-> `deploy/nginx.conf` 里的 `realip` 配置就是修这个的 —— 改过它必须重新构建 nginx 镜像。
+前置条件：**规范域名与裸域的 A 记录都已指向这台机器**（Let's Encrypt 要回连验证），并且防火墙与云厂商安全组都放行 **80 / 443** 两个端口（裸域重定向同样需要证书）。
+
+> 反代之后容器 nginx 看到的对端会变成宿主机，「每 IP 限流」会退化成全站共用一个桶。`deploy/nginx.conf` 里的 `realip` 配置就是修这个的 —— 改过它必须重新构建 nginx 镜像。
 
 ---
 
@@ -230,15 +216,13 @@ bash tools/deploy/deploy.sh https www.blog.example.com [you@example.com]
 
 GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本、PG 镜像都不在里面。
 
-⚠️ `docker-compose*.yml` 与 `tools/deploy/deploy.sh` **由 CI 在每次自动部署前同步**（见 §1 第 ③ 步），
-所以走 CI 时不必再手工传；但**首次部署**与**绕过 CI 的手工部署**仍要自己传。
-同步是**覆盖式**的 —— 想改这三个文件请改仓库，别只改服务器。
+⚠️ `docker-compose*.yml` 与 `tools/deploy/deploy.sh` **由 CI 在每次自动部署前同步**（见 §1 第 ③ 步），所以走 CI 时不必再手工传；但**首次部署**与**绕过 CI 的手工部署**仍要自己传。同步是**覆盖式**的 —— 想改这三个文件请改仓库，别只改服务器。
 
 | 改了什么 | 要做什么 |
 |---|---|
 | `Blog.Backend/**`、`Blog.FrontEnd/**`、`deploy/{webapi,nginx,ssr}.Dockerfile`、`deploy/nginx.conf` | 合并后**不会自动上线**（CI 只发布镜像）→ 要上线就推一个 `v*` 版本 tag；或手工 `deploy.sh update <sha>` |
 | `docker-compose.yml`、`docker-compose.prod.yml` | 走 CI：无需动作（会自动同步）；手工部署：`scp` 到 `/opt/blog/` |
-| `docker-compose.yml` 里 `pgsql:` / `redis:` 的 `image:` 行 | 服务器执行 `docker compose pull pgsql redis && docker compose up -d pgsql redis`（数据在命名卷里，不会丢） |
+| `docker-compose.yml` 里 `pgsql:` / `redis:` 的 `image:` 行 | 服务器在 `/opt/blog` 执行 `docker compose -f docker-compose.yml -f docker-compose.prod.yml pull pgsql redis && docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d pgsql redis`（数据在命名卷里，不会丢） |
 | `tools/deploy/deploy.sh` | 走 CI：无需动作（会自动同步）；手工部署：`scp` 到 `/opt/blog/tools/deploy/` |
 | `tools/load/**` | 服务器不需要任何动作 |
 
@@ -253,11 +237,14 @@ GHCR 里只有 **webapi / nginx / ssr** 三个镜像。compose 文件、脚本�
 | SSR 启动失败 `SITE_PUBLIC_BASE_URL 未配置或非法` | 生产要求 `.env` 的 `SITE_PUBLIC_BASE_URL=https://www.kkynet.site`（不得 localhost/http）；本地整栈默认开发模式允许 `http://localhost:8080` |
 | SSR 上游 API 限流 / 429 | `SSR_INTERNAL_TOKEN` 同时注入 SSR 与 WebApi（`Ssr__InternalToken`）：SSR 请求带 `X-SSR-Internal-Token`，公开只读 GET/HEAD 免除按 IP 限流；`.env` 由 `deploy.sh init/update` 自动生成。若 429 仍出现，检查两侧 token 是否同值、WebApi 是否已重启到新版本 |
 | 公网能访问 `/api/internal/*` | Nginx 必须保留 `location ^~ /api/internal/ { return 404; }`；内部上报只允许容器内网直连 `webapi:8080`，不要放行公网 |
-| 运维与安全页签无请求指标 / SSR 路由事件 | 检查 `SSR_INTERNAL_TOKEN` 两侧同值、SSR 是否带 `X-SSR-Internal-Token` 上报（`http://webapi:8080/api/internal/...`）；四表由应用启动迁移自动创建，无需手工建表；`ops` 接口按设计不缓存 |
+| 公网 `/healthz` 返回 404 | 设计如此：SSR 的 `/healthz` 只给容器内健康检查与 `deploy.sh` 使用，不通过 Nginx 暴露 |
+| 运维与安全页签无请求指标 / SSR 路由事件 | 检查 `SSR_INTERNAL_TOKEN` 两侧同值、SSR 是否带 `X-SSR-Internal-Token` 上报（`http://webapi:8080/api/internal/...`）；相关表由应用启动迁移自动创建，无需手工建表；`ops` 接口按设计不缓存 |
 | `required variable WEBAPI_IMAGE is missing a value` | compose 缺 `.env` 里 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE` 三行；`update` 会按 `IMAGE_PREFIX` + sha 自己 export，手工敲 compose 命令时要在 `.env` 里写好 |
-| 更新"成功"了但功能没变 | compose 可能因"配置没变"没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
+| `.env 里的 IMAGE_PREFIX 还没填` | 服务器 `.env` 的 `IMAGE_PREFIX` 仍是 `CHANGE_ME` 占位或为空；补成 `ghcr.io/<owner>/<repo>` |
+| 更新“成功”了但功能没变 | compose 可能因“配置没变”没重建容器。`update` 结尾会 `docker inspect` 断言容器**实际**跑的镜像名，别只看命令退出码 |
 | 站点突然 502、pgsql 容器重启过 | 2G 机器上没有 swap 被 OOM Kill。`init` 会自动建；手工装的机器用 `swapon --show` 检查 |
 | 公网访问不到 | 设计如此：容器只监听 `127.0.0.1:8080`，对外必须经 Caddy（`deploy.sh https <域名>`） |
 | 镜像拉不下来 | GHCR package 还是私有（改成 public），或 sha 写短了/不存在（用完整 sha） |
-| 自动部署日志卡在「从 GHCR 拉取」并报 `Run Command Timeout` | SSH action 默认 `command_timeout: 10m`、部署作业 `timeout-minutes: 15`；首次拉取三个镜像（v0.7.0 约 275 MiB）或网络慢时可能超时。此时不会切换线上，处理与预拉取流程见 §3.1 |
+| 自动部署日志卡在「从 GHCR 拉取」并报 `Run Command Timeout` | SSH action 默认 `command_timeout: 10m`、部署作业 `timeout-minutes: 15`；镜像较大/新基础镜像或网络慢时可能超时。此时不会切换线上，处理与预拉取流程见 §3.1 |
+| `/rss.xml` 返回 404 | 当前不提供 RSS；SEO 端点只有 `/robots.txt` 与 `/sitemap.xml` |
 | ⚠️ 不要用 `docker compose up -d`（不带 prod 覆盖）更新 | 会按基础文件把容器换回本机构建的 `blog-webapi:local` —— 看起来成功，实际是旧镜像 |
