@@ -90,7 +90,6 @@ interface KpiCardView {
   key: string
   label: string
   value: string
-  hint: string
   deltaText?: string
   deltaDirection?: DeltaDirection
   previousText?: string
@@ -103,13 +102,12 @@ interface KpiCardView {
 function metricCard(
   key: string,
   label: string,
-  hint: string,
   tone: KpiCardView['tone'] = 'default',
 ): KpiCardView {
-  const card: KpiCardView = { key, label, hint, value: '—', tone, loading: overviewLoading.value }
+  const card: KpiCardView = { key, label, value: '—', tone, loading: overviewLoading.value }
   if (!overview.value) return card
   if (!hasData.value) {
-    card.note = '埋点上线后开始积累'
+    card.note = '暂无数据'
     return card
   }
   const m = metricMap.value.get(key)
@@ -137,12 +135,11 @@ function metricCard(
 function rateCard(
   key: 'validReadRate' | 'readCompleteRate',
   label: string,
-  hint: string,
 ): KpiCardView {
-  const card: KpiCardView = { key, label, hint, value: '—', tone: 'success', loading: overviewLoading.value }
+  const card: KpiCardView = { key, label, value: '—', tone: 'success', loading: overviewLoading.value }
   if (!overview.value) return card
   if (!hasData.value) {
-    card.note = '埋点上线后开始积累'
+    card.note = '暂无数据'
     return card
   }
   const opens = postOpensValue.value
@@ -163,14 +160,14 @@ function rateCard(
 
 const kpiCards = computed<KpiCardView[]>(() => {
   const cards: KpiCardView[] = [
-    metricCard('pv', 'PV（页面浏览）', '非机器人 page_view 事件数；已排除 /admin 等私密路径；同标签 30 秒内重复浏览由前端去重。', 'brand'),
-    metricCard('uv', 'UV（访客）', '区间内非机器人事件去重 VisitorId 数；不把每日 UV 相加当作区间 UV。'),
-    metricCard('sessions', '会话', '同一访客两次事件间隔超过 30 分钟即新会话（服务端查询时计算，不落库）。'),
-    metricCard('postOpens', '文章打开', 'target_type=post 的 page_view 次数，不等同于有效阅读。'),
-    metricCard('validReads', '有效阅读', '有同 ViewId 的离页事件，且停留 ≥10 秒或滚动 ≥25%（按文章计）；读完是它的子集。', 'success'),
-    rateCard('readCompleteRate', '读完率', '读完次数 ÷ 文章打开次数；滚动 ≥90% 即读完（嵌套口径，读完 ⊆ 有效阅读 ⊆ 打开）。'),
-    rateCard('validReadRate', '有效阅读率', '有效阅读次数 ÷ 文章打开次数；样本不足 30 次时不显示比率。'),
-    metricCard('searchCount', '搜索次数', 'search_submit 事件数（按 searchId 计）；零结果与点击率见「搜索」页签。'),
+    metricCard('pv', 'PV（页面浏览）', 'brand'),
+    metricCard('uv', 'UV（访客）'),
+    metricCard('sessions', '会话'),
+    metricCard('postOpens', '文章打开'),
+    metricCard('validReads', '有效阅读', 'success'),
+    rateCard('readCompleteRate', '读完率'),
+    rateCard('validReadRate', '有效阅读率'),
+    metricCard('searchCount', '搜索次数'),
   ]
   return cards
 })
@@ -178,7 +175,7 @@ const kpiCards = computed<KpiCardView[]>(() => {
 const overviewMetaExtra = computed(() => {
   const o = overview.value
   if (!o) return ''
-  if (!o.hasData) return '区间内暂无事件数据（埋点上线后开始积累）'
+  if (!o.hasData) return '区间内暂无事件数据'
   if (!o.comparisonAvailable) return '历史数据不足一个完整周期，暂不显示环比'
   if (o.previousRange) return `对比区间 ${o.previousRange.from} ~ ${o.previousRange.to}`
   return ''
@@ -198,8 +195,7 @@ const trendEmpty = computed(
 )
 const trendEmptyText = computed(() => {
   if (!overview.value) return ''
-  if (!overview.value.hasData) return '埋点上线后开始积累，暂无趋势数据；不显示伪造的 0 线。'
-  return '当前区间没有页面浏览事件。'
+  return '所选区间暂无趋势数据'
 })
 const trendRows = computed(
   () =>
@@ -309,8 +305,7 @@ const recentVisitsEmpty = computed(
 )
 const recentVisitsEmptyText = computed(() => {
   if (!visits.value) return ''
-  if (!visits.value.hasData) return '区间内暂无访问事件。'
-  return '当前区间没有访问明细。'
+  return '所选区间暂无访问数据'
 })
 
 /* ---- 内容快照（独立于事件数据） ---- */
@@ -318,12 +313,12 @@ const snapshotItems = computed(() => {
   const s = content.value?.stock
   if (!s) return []
   return [
-    { label: '已发布文章', value: formatNumber(s.publishedCount), hint: 'Posts.PublishedAt 非空' },
-    { label: '草稿', value: formatNumber(s.draftCount), hint: '尚未发布' },
-    { label: '总字数（已发布）', value: formatNumber(s.totalWordCount), hint: '按正文字符数汇总' },
-    { label: '均字数（已发布）', value: formatNumber(s.averageWordCount), hint: '总字数 ÷ 已发布篇数' },
-    { label: '建站天数', value: formatNumber(s.siteDays), hint: '来自站点建站日期配置' },
-    { label: '历史累计浏览（旧口径）', value: formatNumber(s.historicalViewTotal), hint: 'Posts.ViewCount 汇总，仅已发布文章；与新埋点 PV/阅读口径独立' },
+    { label: '已发布文章', value: formatNumber(s.publishedCount) },
+    { label: '草稿', value: formatNumber(s.draftCount) },
+    { label: '总字数（已发布）', value: formatNumber(s.totalWordCount) },
+    { label: '均字数（已发布）', value: formatNumber(s.averageWordCount) },
+    { label: '建站天数', value: formatNumber(s.siteDays) },
+    { label: '历史累计浏览', value: formatNumber(s.historicalViewTotal) },
   ]
 })
 </script>
@@ -353,7 +348,6 @@ const snapshotItems = computed(() => {
           :key="card.key"
           :label="card.label"
           :value="card.value"
-          :hint="card.hint"
           :delta-text="card.deltaText"
           :delta-direction="card.deltaDirection"
           :previous-text="card.previousText"
@@ -368,7 +362,6 @@ const snapshotItems = computed(() => {
         <div class="panel-head">
           <div>
             <h2 id="overview-snapshot-title" class="panel-title">内容快照</h2>
-            <p class="panel-hint">来自现有内容数据，独立于埋点；埋点尚未有数据时也会显示。</p>
           </div>
           <RouterLink class="btn btn-ghost btn-sm" to="/admin/analytics/content">查看内容页签</RouterLink>
         </div>
@@ -380,7 +373,7 @@ const snapshotItems = computed(() => {
           <div v-for="n in 6" :key="n" class="snapshot-item snapshot-skeleton shimmer" />
         </div>
         <div v-else-if="snapshotItems.length" class="snapshot-grid">
-          <div v-for="item in snapshotItems" :key="item.label" class="snapshot-item" :title="item.hint">
+          <div v-for="item in snapshotItems" :key="item.label" class="snapshot-item">
             <span class="snapshot-label">{{ item.label }}</span>
             <span class="snapshot-value">{{ item.value }}</span>
           </div>
@@ -390,11 +383,10 @@ const snapshotItems = computed(() => {
 
       <ChartPanel
         title="PV / UV 趋势"
-        :hint="`按${granularityLabel}汇总；PV=非机器人 page_view，UV=区间内去重访客；日期按站点时区（${overview?.timezone ?? '—'}）分桶。`"
         :loading="overviewLoading"
         :error="overviewError"
         :empty="trendEmpty"
-        :empty-title="overview?.hasData ? '暂无趋势数据' : '数据积累中'"
+        empty-title="暂无趋势数据"
         :empty-text="trendEmptyText"
         :has-data="Boolean(overview)"
         :default-view="overview?.trend && overview.trend.length > 0 ? 'chart' : 'table'"
@@ -412,12 +404,11 @@ const snapshotItems = computed(() => {
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="Top 文章"
-          hint="按埋点阅读口径：有效阅读优先、打开次数次之排序（不是旧 ViewCount）；未形成有效阅读的文章有效阅读为 0。"
           :loading="overviewLoading"
           :error="overviewError"
           :empty="topEmpty"
-          :empty-title="overview?.hasData ? '暂无文章打开' : '数据积累中'"
-          empty-text="埋点上线后开始积累；文章打开与有效阅读来自 page_view / page_leave 事件。"
+          empty-title="暂无文章打开"
+          empty-text="暂无数据"
           :has-data="Boolean(overview)"
           @retry="reloadOverview"
         >
@@ -463,12 +454,11 @@ const snapshotItems = computed(() => {
 
         <ChartPanel
           title="来源结构"
-          hint="来源按 referrer / UTM 由服务端归类：直接/站内/搜索引擎/社交/外链/活动；只统计非机器人 page_view，Top 5 + 其他。"
           :loading="overviewLoading"
           :error="overviewError"
           :empty="sourceEmpty"
-          :empty-title="overview?.hasData ? '暂无来源数据' : '数据积累中'"
-          empty-text="埋点上线后开始积累；不把缺失来源伪造成「直接访问」。"
+          empty-title="暂无来源数据"
+          empty-text="暂无数据"
           :has-data="Boolean(overview)"
           @retry="reloadOverview"
         >
@@ -481,11 +471,10 @@ const snapshotItems = computed(() => {
 
       <ChartPanel
         title="最近访问（最近 10 条）"
-        hint="来自访问明细接口（AdminOnly）；IP 已脱敏展示，完整 IP 仅在 AdminOnly 安全场景提供。仅展示最近 10 条，完整列表见访问明细。"
         :loading="visitsLoading"
         :error="visitsError"
         :empty="recentVisitsEmpty"
-        :empty-title="visits?.hasData ? '暂无访问明细' : '数据积累中'"
+        empty-title="暂无访问明细"
         :empty-text="recentVisitsEmptyText"
         :has-data="Boolean(visits)"
         :default-view="'table'"
@@ -506,10 +495,6 @@ const snapshotItems = computed(() => {
         </template>
       </ChartPanel>
 
-      <p class="analytics-note">
-        数据说明：以上为第一方匿名埋点聚合结果（不含管理员/作者登录态与私密路径流量）；Adblock/拦截会造成少计。
-        历史累计浏览为 Posts.ViewCount 旧口径，仅展示在「内容」页签与内容快照，不参与 PV/有效阅读等新口径指标。
-      </p>
     </template>
   </div>
 </template>
@@ -647,10 +632,4 @@ const snapshotItems = computed(() => {
   flex-wrap: wrap;
 }
 
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
 </style>

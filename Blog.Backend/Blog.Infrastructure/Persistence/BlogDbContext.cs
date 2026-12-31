@@ -34,6 +34,18 @@ namespace Blog.Infrastructure.Persistence
         /// <summary>第一方匿名访问事件（只追加写；无 UserId / SessionId / 长期 IP 哈希）</summary>
         public DbSet<AnalyticsEvent> AnalyticsEvents { get; set; }
 
+        /// <summary>请求指标聚合（WebApi 中间件 + SSR 上报；按小时桶，不含 IP/UA/query）</summary>
+        public DbSet<RequestMetric> RequestMetrics { get; set; }
+
+        /// <summary>安全事件（登录失败 / 限流等；不存凭据）</summary>
+        public DbSet<SecurityEvent> SecurityEvents { get; set; }
+
+        /// <summary>公开页 SSR 的失败/重定向事件（301/404/410；不含 query）</summary>
+        public DbSet<SeoRouteEvent> SeoRouteEvents { get; set; }
+
+        /// <summary>管理操作审计（成功的管理写操作）</summary>
+        public DbSet<AuditLog> AuditLogs { get; set; }
+
         // 种子数据固定主键（HasData 要求）
         private static readonly Guid DefaultAuthorId = new("6f2a1b3c-0000-0000-0000-000000000001");
         private static readonly Guid SeedSiteNameId = new("6f2a1b3c-0000-0000-0000-000000000010");
@@ -78,9 +90,6 @@ namespace Blog.Infrastructure.Persistence
                 entity.HasKey(e => e.Id);
                 entity.Property(e => e.Title).IsRequired().HasMaxLength(200);
                 entity.Property(e => e.Slug).IsRequired().HasMaxLength(200);
-                entity.Property(e => e.SeoTitle).HasMaxLength(200);
-                entity.Property(e => e.MetaDescription).HasMaxLength(300);
-                entity.Property(e => e.OgImage).HasMaxLength(500);
                 entity.Property(e => e.Content).IsRequired();
                 entity.Property(e => e.Summary).HasMaxLength(200);
                 entity.Property(e => e.CoverImage).HasMaxLength(500);
@@ -300,6 +309,60 @@ namespace Blog.Infrastructure.Persistence
                 entity.Property(e => e.ViewCountApplied).IsRequired().HasDefaultValue(false);
                 entity.HasIndex(e => new { e.EventType, e.TargetType, e.ViewCountApplied })
                     .HasFilter("\"ViewCountApplied\" = false AND \"EventType\" = 'page_view' AND \"TargetType\" = 'post'");
+            });
+
+            // Phase 3 运维与安全数据源：四张独立表，与匿名事件分开；只追加/聚合，不含凭据与原始 query。
+            modelBuilder.Entity<RequestMetric>(entity =>
+            {
+                entity.ToTable("RequestMetrics");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).ValueGeneratedOnAdd();
+                entity.Property(e => e.Source).IsRequired().HasMaxLength(20);
+                entity.Property(e => e.Route).IsRequired().HasMaxLength(200);
+                entity.Property(e => e.Method).IsRequired().HasMaxLength(10);
+                entity.Property(e => e.BucketStart).IsRequired();
+                entity.HasIndex(e => new { e.BucketStart, e.Source, e.Route, e.Method, e.Status }).IsUnique();
+            });
+
+            modelBuilder.Entity<SecurityEvent>(entity =>
+            {
+                entity.ToTable("SecurityEvents");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).ValueGeneratedOnAdd();
+                entity.Property(e => e.EventType).IsRequired().HasMaxLength(40);
+                entity.Property(e => e.IpAddress).HasMaxLength(45);
+                entity.Property(e => e.Detail).HasMaxLength(200);
+                entity.HasIndex(e => e.OccurredAt);
+                entity.HasIndex(e => new { e.EventType, e.OccurredAt });
+                entity.HasIndex(e => e.IpAddress);
+                entity.HasIndex(e => e.AccountId);
+            });
+
+            modelBuilder.Entity<SeoRouteEvent>(entity =>
+            {
+                entity.ToTable("SeoRouteEvents");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).ValueGeneratedOnAdd();
+                entity.Property(e => e.Path).IsRequired().HasMaxLength(500);
+                entity.Property(e => e.RedirectTo).HasMaxLength(500);
+                entity.Property(e => e.Source).IsRequired().HasMaxLength(20);
+                entity.HasIndex(e => e.OccurredAt);
+                entity.HasIndex(e => new { e.Status, e.OccurredAt });
+                entity.HasIndex(e => e.Path);
+            });
+
+            modelBuilder.Entity<AuditLog>(entity =>
+            {
+                entity.ToTable("AuditLogs");
+                entity.HasKey(e => e.Id);
+                entity.Property(e => e.Id).ValueGeneratedOnAdd();
+                entity.Property(e => e.Action).IsRequired().HasMaxLength(100);
+                entity.Property(e => e.TargetType).IsRequired().HasMaxLength(50);
+                entity.Property(e => e.TargetId).HasMaxLength(200);
+                entity.Property(e => e.Summary).IsRequired().HasMaxLength(500);
+                entity.HasIndex(e => e.OccurredAt);
+                entity.HasIndex(e => e.ActorUserId);
+                entity.HasIndex(e => new { e.TargetType, e.TargetId });
             });
 
             // 乐观锁：Version 为整数并发令牌（跨数据库）。

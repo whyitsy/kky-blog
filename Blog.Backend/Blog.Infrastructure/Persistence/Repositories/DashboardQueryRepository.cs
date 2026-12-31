@@ -217,37 +217,10 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .Select(ToAuditRow)
                 .ToListAsync(cancellationToken);
 
-            var missingSeoTitleQuery = published.Where(p => p.SeoTitle == null || p.SeoTitle.Trim() == "");
-            var missingSeoTitleCount = await missingSeoTitleQuery.CountAsync(cancellationToken);
-            var missingSeoTitle = await OrderIssues(missingSeoTitleQuery)
-                .Take(listLimit)
-                .Select(ToAuditRow)
-                .ToListAsync(cancellationToken);
-
-            var missingMetaDescriptionQuery = published.Where(p => p.MetaDescription == null || p.MetaDescription.Trim() == "");
-            var missingMetaDescriptionCount = await missingMetaDescriptionQuery.CountAsync(cancellationToken);
-            var missingMetaDescription = await OrderIssues(missingMetaDescriptionQuery)
-                .Take(listLimit)
-                .Select(ToAuditRow)
-                .ToListAsync(cancellationToken);
-
-            var missingOgImageQuery = published.Where(p => p.OgImage == null || p.OgImage.Trim() == "");
-            var missingOgImageCount = await missingOgImageQuery.CountAsync(cancellationToken);
-            var missingOgImage = await OrderIssues(missingOgImageQuery)
-                .Take(listLimit)
-                .Select(ToAuditRow)
-                .ToListAsync(cancellationToken);
-
             var posts = new SeoPostAuditData(
                 publishedCount,
                 fallbackSlugCount,
-                fallbackSlug,
-                missingSeoTitleCount,
-                missingSeoTitle,
-                missingMetaDescriptionCount,
-                missingMetaDescription,
-                missingOgImageCount,
-                missingOgImage);
+                fallbackSlug);
 
             var categoryQuery = _context.Categories.AsNoTracking();
             var categoryFallbackPattern = SlugRules.FallbackRegexPattern(SlugRules.CategoryFallbackPrefix);

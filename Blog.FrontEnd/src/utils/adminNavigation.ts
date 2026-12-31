@@ -1,9 +1,10 @@
 /**
  * 后台左侧导航与高亮/标题计算（纯函数，便于测试最长匹配逻辑）。
  *
- * 注意：`/admin`（文章管理）与 `/admin/analytics`（数据看板）都是前缀项，
+ * 注意：`/admin/posts`（文章管理）与 `/admin/analytics`（数据看板）都是前缀项，
  * 必须用「最长匹配」决定高亮与页面标题，否则访问 /admin/analytics/content
- * 会被 `/admin` 抢先命中。`/admin` 默认落地页仍是文章管理（未改变）。
+ * 会被较短的导航项抢先命中。`/admin` 本身是入口路由：由路由守卫按当前侧栏
+ * 顺序（localStorage 偏好）跳转到排行第一的功能页。
  */
 
 export interface AdminNavItem {
@@ -15,7 +16,7 @@ export interface AdminNavItem {
 }
 
 export const ADMIN_NAV_ITEMS: AdminNavItem[] = [
-  { to: '/admin', label: '文章管理', icon: 'M4 5h16M4 12h16M4 19h10', prefix: true },
+  { to: '/admin/posts', label: '文章管理', icon: 'M4 5h16M4 12h16M4 19h10', prefix: true },
   { to: '/admin/analytics', label: '数据看板', icon: 'M3 3v18h18M7 16l4-6 4 4 4-8', prefix: true },
   { to: '/admin/categories', label: '分类管理', icon: 'M4 6h6v6H4zM14 6h6v6h-6zM4 16h6v4H4zM14 16h6v4h-6z' },
   { to: '/admin/authors', label: '作者管理', icon: 'M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8Zm13 10v-2a4 4 0 0 0-3-3.87M16 3.13a4 4 0 0 1 0 7.75' },
@@ -30,7 +31,7 @@ export function isAdminNavActive(item: AdminNavItem, path: string): boolean {
   return item.prefix ? path === item.to || path.startsWith(`${item.to}/`) : path === item.to
 }
 
-/** 最长匹配：/admin/analytics/content → 数据看板；/admin/posts/new → 文章管理；/admin → 文章管理 */
+/** 最长匹配：/admin/analytics/content → 数据看板；/admin/posts/new → 文章管理；/admin 本身无导航项（入口路由） */
 export function resolveCurrentAdminNav(path: string): AdminNavItem | null {
   const matched = ADMIN_NAV_ITEMS.filter((item) => isAdminNavActive(item, path))
   if (matched.length === 0) return null

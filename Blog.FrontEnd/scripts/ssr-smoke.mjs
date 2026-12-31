@@ -47,11 +47,8 @@ const postDto = {
     '',
     '结尾。',
   ].join('\n'),
-  summary: '',
+  summary: '用于 SSR 冒烟测试的文章摘要。',
   coverImage: '/api/files/cover.png',
-  seoTitle: '自定义 SEO 标题',
-  metaDescription: '这是后台填写的 Meta 描述，不能被截断。',
-  ogImage: null,
   categoryId: 'cat-1',
   categoryName: '分类A',
   categorySlug: 'smoke-category',
@@ -151,9 +148,6 @@ const siteConfig = {
   foundingDate: '2024-01-01T00:00:00+08:00',
   siteDescription: '用于 SSR 冒烟测试的站点描述。',
   siteDefaultOgImage: '/api/files/default-og.png',
-  siteVerificationGoogle: 'google-verify-token',
-  siteVerificationBing: 'bing-verify-token',
-  siteVerificationBaidu: 'baidu-verify-token',
   versions: {},
 }
 
@@ -181,6 +175,12 @@ const mockApi = http.createServer((req, res) => {
     authorization: req.headers.authorization,
     internalToken: req.headers['x-ssr-internal-token'],
   })
+
+  // SSR 内部指标/SEO 上报（异步、可丢弃）：mock 返回成功，行为与生产内部接口一致
+  if (path === '/api/internal/request-metrics' || path === '/api/internal/seo-route-events') {
+    json(res, 200, { code: 0 })
+    return
+  }
 
   // 计数/埋点接口绝不能被 SSR 调用（记录后返回 500，测试会检查记录）
   if (path.startsWith('/api/analytics/')) {
@@ -512,9 +512,6 @@ try {
       assert.equal(metaContent(html, 'property', 'og:site_name'), 'Smoke Blog')
       assert.equal(metaContent(html, 'property', 'og:image'), 'https://www.kkynet.site/api/files/default-og.png')
       assert.equal(metaContent(html, 'name', 'twitter:card'), 'summary_large_image')
-      assert.equal(metaContent(html, 'name', 'google-site-verification'), 'google-verify-token')
-      assert.equal(metaContent(html, 'name', 'msvalidate.01'), 'bing-verify-token')
-      assert.equal(metaContent(html, 'name', 'baidu-site-verification'), 'baidu-verify-token')
     })
     check('首页 WebSite + Person JSON-LD 且无 SearchAction', () => {
       const blocks = jsonLdBlocks(html)
@@ -582,9 +579,9 @@ try {
     const res = await request(ssrBase, '/post/smoke-post')
     const html = await res.text()
     check('文章 200', () => assert.equal(res.status, 200))
-    check('文章标题使用 SeoTitle + 站点名', () => {
-      assert.match(html, /<title>自定义 SEO 标题 - Smoke Blog<\/title>/)
-      assert.equal(metaContent(html, 'name', 'description'), '这是后台填写的 Meta 描述，不能被截断。')
+    check('文章标题使用文章标题 + 站点名，描述使用摘要', () => {
+      assert.match(html, /<title>Smoke Post 原始标题 - Smoke Blog<\/title>/)
+      assert.equal(metaContent(html, 'name', 'description'), '用于 SSR 冒烟测试的文章摘要。')
     })
     check('文章 canonical/robots/OG article', () => {
       assert.equal(linkHref(html, 'canonical'), 'https://www.kkynet.site/post/smoke-post')

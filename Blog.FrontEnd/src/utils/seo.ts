@@ -1,5 +1,5 @@
 /**
- * SEO / slug 相关的纯函数：规范 URL 生成、slug 校验、SEO 字段长度建议。
+ * SEO / slug 相关的纯函数：规范 URL 生成、slug 校验、站点描述长度建议。
  *
  * 只放**不依赖 Vue / 路由实例**的纯逻辑，便于在 `node --test` 下直接测试。
  * 真正的 slug 生成与唯一性校验由后端负责（DeepSeek → 确定性 fallback），
@@ -8,19 +8,11 @@
 
 /** 与后端 `SlugRules.MaxLength` / `FieldLimits.SlugMaxLength` 对齐 */
 export const SLUG_MAX_LENGTH = 200
-/** 与后端 `FieldLimits.PostSeoTitle` 对齐（`Posts.SeoTitle` varchar(200)） */
-export const SEO_TITLE_MAX_LENGTH = 200
-/** SEO 标题的软建议上限（超出只提示，不阻止保存，也不做截断） */
-export const SEO_TITLE_RECOMMENDED_MAX = 60
-/** 与后端 `FieldLimits.PostMetaDescription` 对齐（`Posts.MetaDescription` varchar(300)） */
-export const META_DESCRIPTION_MAX_LENGTH = 300
-/** Meta 描述的建议长度区间（中文语境；软提示，不截断） */
+/** 站点/搜索描述的建议长度区间（中文语境；软提示，不截断） */
 export const META_DESCRIPTION_RECOMMENDED_MIN = 80
 export const META_DESCRIPTION_RECOMMENDED_MAX = 160
 /** 与后端 `FieldLimits.SiteDescription` 对齐 */
 export const SITE_DESCRIPTION_MAX_LENGTH = 300
-/** 与后端 `FieldLimits.SiteVerificationCode` 对齐 */
-export const SITE_VERIFICATION_MAX_LENGTH = 200
 /** 与后端 `MediaPath.MaxLength` 对齐（所有站内媒体地址列的最小长度上限） */
 export const MEDIA_PATH_MAX_LENGTH = 200
 /** 与后端 `MediaPath.OwnedPrefix` 对齐 */
@@ -142,68 +134,6 @@ export interface SeoLengthHint {
   warning: boolean
   /** 展示给编辑者的说明文案 */
   text: string
-}
-
-/** SEO 标题长度提示（硬上限 200；软建议 ≤ 60） */
-export function seoTitleHint(value: string): SeoLengthHint {
-  const length = value.trim().length
-  if (length === 0) {
-    return { invalid: false, warning: false, text: '留空时回退为文章标题' }
-  }
-  if (length > SEO_TITLE_MAX_LENGTH) {
-    return {
-      invalid: true,
-      warning: true,
-      text: `SEO 标题长度不能超过 ${SEO_TITLE_MAX_LENGTH}`,
-    }
-  }
-  if (length > SEO_TITLE_RECOMMENDED_MAX) {
-    return {
-      invalid: false,
-      warning: true,
-      text: `已填 ${length} / ${SEO_TITLE_MAX_LENGTH} · 建议不超过 ${SEO_TITLE_RECOMMENDED_MAX} 个字符，过长可能在搜索结果中被截断`,
-    }
-  }
-  return {
-    invalid: false,
-    warning: false,
-    text: `已填 ${length} / ${SEO_TITLE_MAX_LENGTH} · 建议不超过 ${SEO_TITLE_RECOMMENDED_MAX} 个字符`,
-  }
-}
-
-/** Meta 描述长度提示（硬上限 300；软建议 80–160） */
-export function metaDescriptionHint(value: string): SeoLengthHint {
-  const length = value.trim().length
-  if (length === 0) {
-    return { invalid: false, warning: false, text: '留空时由摘要 / 正文自动回退' }
-  }
-  if (length > META_DESCRIPTION_MAX_LENGTH) {
-    return {
-      invalid: true,
-      warning: true,
-      text: `Meta 描述长度不能超过 ${META_DESCRIPTION_MAX_LENGTH}`,
-    }
-  }
-  const range = `${META_DESCRIPTION_RECOMMENDED_MIN}–${META_DESCRIPTION_RECOMMENDED_MAX}`
-  if (length < META_DESCRIPTION_RECOMMENDED_MIN) {
-    return {
-      invalid: false,
-      warning: true,
-      text: `已填 ${length} / ${META_DESCRIPTION_MAX_LENGTH} · 建议 ${range} 个字符（偏短）`,
-    }
-  }
-  if (length > META_DESCRIPTION_RECOMMENDED_MAX) {
-    return {
-      invalid: false,
-      warning: true,
-      text: `已填 ${length} / ${META_DESCRIPTION_MAX_LENGTH} · 建议 ${range} 个字符（过长可能被截断）`,
-    }
-  }
-  return {
-    invalid: false,
-    warning: false,
-    text: `已填 ${length} / ${META_DESCRIPTION_MAX_LENGTH} · 建议 ${range} 个字符`,
-  }
 }
 
 /** 站点描述长度提示（硬上限 300；软建议 80–160） */

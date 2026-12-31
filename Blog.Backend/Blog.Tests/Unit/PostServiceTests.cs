@@ -264,8 +264,7 @@ public sealed class PostServiceTests
         mocks.PostQuery
             .Setup(q => q.GetDetailAsync(It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync((Guid id, CancellationToken _) => new PostDetailDto(
-                id, "回读标题", "回读-slug", "回读正文", "回读摘要", "", null, null, null, null, null, null, [], [], Guid.Empty, null, null,
-                null, null, null, 0, 0, 1));
+                id, "回读标题", "回读-slug", "回读正文", "回读摘要", "", null, null, null, [], [], Guid.Empty, null, null, null, null, null, 0, 0, 1));
 
         var currentUser = new Mock<ICurrentUser>();
         currentUser.SetupGet(u => u.IsAuthenticated).Returns(isAuthenticated);

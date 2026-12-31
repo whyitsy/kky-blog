@@ -33,9 +33,6 @@ public sealed class FieldLimitsTests
         { typeof(Post), nameof(Post.Summary), FieldLimits.PostSummary },
         { typeof(Post), nameof(Post.CoverImage), FieldLimits.PostCoverImage },
         { typeof(Post), nameof(Post.Slug), FieldLimits.PostSlug },
-        { typeof(Post), nameof(Post.SeoTitle), FieldLimits.PostSeoTitle },
-        { typeof(Post), nameof(Post.MetaDescription), FieldLimits.PostMetaDescription },
-        { typeof(Post), nameof(Post.OgImage), FieldLimits.PostOgImage },
 
         { typeof(Collection), nameof(Collection.Title), FieldLimits.CollectionTitle },
         { typeof(Collection), nameof(Collection.Slug), FieldLimits.CollectionSlug },
@@ -86,14 +83,11 @@ public sealed class FieldLimitsTests
     {
         var avatar = MaxLengthOf(typeof(Author), nameof(Author.Avatar))!.Value;
         var postCover = MaxLengthOf(typeof(Post), nameof(Post.CoverImage))!.Value;
-        var postOgImage = MaxLengthOf(typeof(Post), nameof(Post.OgImage))!.Value;
 
         Assert.True(MediaPath.MaxLength <= avatar,
             $"MediaPath.MaxLength={MediaPath.MaxLength} 超过了 Authors.Avatar 的 {avatar}");
         Assert.True(MediaPath.MaxLength <= postCover,
             $"MediaPath.MaxLength={MediaPath.MaxLength} 超过了 Posts.CoverImage 的 {postCover}");
-        Assert.True(MediaPath.MaxLength <= postOgImage,
-            $"MediaPath.MaxLength={MediaPath.MaxLength} 超过了 Posts.OgImage 的 {postOgImage}");
     }
 
     /// <summary>

@@ -9,7 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blog.Tests.Integration;
 
 /// <summary>
-/// B11 端点级验证：在真实中间件管道里开启限流后，
+/// 端点级验证：在真实中间件管道里开启限流后，
 ///   - 不带令牌的公开只读请求会被限流（429）；
 ///   - 带正确 X-SSR-Internal-Token 的公开 GET 不受限流（即使桶已空）；
 ///   - 错误令牌仍受限流；

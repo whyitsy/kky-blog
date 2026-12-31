@@ -70,19 +70,10 @@ namespace Blog.Domain.Entities
         /// </summary>
         public const string ContentBackground = "ContentBackground";
 
-        /// <summary>站点默认描述（用于首页/列表 meta description、RSS 描述；空则回退站点名）</summary>
+        /// <summary>站点默认描述（用于首页/列表 meta description；空则回退站点名）</summary>
         public const string SiteDescription = "SiteDescription";
 
         /// <summary>站点默认分享图（本站媒体地址，复用 MediaPath 白名单）</summary>
         public const string SiteDefaultOgImage = "SiteDefaultOgImage";
-
-        /// <summary>Google Search Console 站长验证 meta 内容（空则不输出）</summary>
-        public const string SiteVerificationGoogle = "SiteVerificationGoogle";
-
-        /// <summary>Bing Webmaster Tools 站长验证 meta 内容（空则不输出）</summary>
-        public const string SiteVerificationBing = "SiteVerificationBing";
-
-        /// <summary>百度站长平台站长验证 meta 内容（空则不输出）</summary>
-        public const string SiteVerificationBaidu = "SiteVerificationBaidu";
     }
 }

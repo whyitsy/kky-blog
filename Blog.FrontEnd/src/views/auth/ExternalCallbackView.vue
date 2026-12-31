@@ -19,7 +19,7 @@ onMounted(async () => {
     if (typeof raw === 'string' && raw.startsWith('/') && !raw.startsWith('//')) {
       await router.replace(raw)
     } else {
-      await router.replace({ name: session.role === 'Admin' ? 'admin-posts' : 'my-posts' })
+      await router.replace({ name: session.role === 'Admin' ? 'admin-home' : 'my-posts' })
     }
   } catch {
     errorMsg.value = '第三方登录已失效，请重新登录。'

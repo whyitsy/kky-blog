@@ -89,7 +89,7 @@ public sealed class CacheKeysTests
             draft[..(draft.LastIndexOf(":pub", StringComparison.Ordinal))]);
     }
 
-    /// <summary>sitemap/RSS/robots 键在 SEO 前缀下、版本段同源，且缓存键包含规范域名</summary>
+    /// <summary>sitemap/robots 键在 SEO 前缀下、版本段同源，且缓存键包含规范域名</summary>
     [Fact]
     public void Seo键在统一前缀下_版本同源_并区分规范域名()
     {
@@ -100,7 +100,6 @@ public sealed class CacheKeysTests
         Assert.StartsWith(CacheKeys.SeoPrefix, sitemapA);
         Assert.Contains($":v{version}:", sitemapA);
         Assert.NotEqual(sitemapA, sitemapB);
-        Assert.StartsWith(CacheKeys.SeoPrefix, CacheKeys.Rss("https://a.example"));
         Assert.StartsWith(CacheKeys.SeoPrefix, CacheKeys.Robots("https://a.example"));
     }
 

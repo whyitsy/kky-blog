@@ -1,6 +1,8 @@
 using Blog.Application.Common;
 using Blog.Application.Interfaces;
 using Blog.Infrastructure.RateLimiting;
+using Blog.WebApi.Security;
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Options;
 using StackExchange.Redis;
 using System.Security.Cryptography;
@@ -17,6 +19,8 @@ namespace Blog.WebApi.Middleware
     public class RateLimitingMiddleware
     {
         private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+        private static readonly ConcurrentDictionary<string, DateTimeOffset> LastRateLimitRecorded = new();
+        private static readonly TimeSpan RateLimitRecordWindow = TimeSpan.FromSeconds(60);
 
         private readonly RequestDelegate _next;
         private readonly ILogger<RateLimitingMiddleware> _logger;
@@ -33,7 +37,8 @@ namespace Blog.WebApi.Middleware
             IOptions<SsrOptions> ssrOptions,
             RedisTokenBucketLimiter redisLimiter,
             InMemoryTokenBucketLimiter memoryLimiter,
-            IClientInfo clientInfo)
+            IClientInfo clientInfo,
+            ISecurityEventRecorder securityEvents)
         {
             var config = options.Value;
             if (!config.Enabled || !context.Request.Path.StartsWithSegments("/api"))
@@ -88,6 +93,13 @@ namespace Blog.WebApi.Middleware
                 context.Response.ContentType = "application/json; charset=utf-8";
                 await context.Response.WriteAsync(JsonSerializer.Serialize(
                     ApiResponse.Fail(ErrorCodes.RateLimited, "请求过于频繁，请稍后再试"), JsonOptions));
+                // 同一规则 + IP 60 秒内最多记一条，避免被刷接口时把 SecurityEvents 写爆；不写完整路径/凭据。
+                var throttleKey = $"{rule.Name}:{clientInfo.IpAddress ?? "unknown"}";
+                if (ShouldRecordRateLimit(throttleKey))
+                {
+                    await securityEvents.RecordAsync(
+                        SecurityEventTypes.RateLimited, null, clientInfo.IpAddress, rule.Name, context.RequestAborted);
+                }
                 return;
             }
 
@@ -110,17 +122,7 @@ namespace Blog.WebApi.Middleware
                 || request.Path.StartsWithSegments("/api/auth", StringComparison.OrdinalIgnoreCase))
                 return false;
 
-            if (!request.Headers.TryGetValue(SsrOptions.InternalTokenHeaderName, out var values)
-                || values.Count != 1)
-                return false;
-
-            var provided = values.ToString();
-            if (provided.Length == 0) return false;
-
-            // 常量时间比较：令牌长度不同也直接返回 false（不泄露差异位置）。
-            var expected = Encoding.UTF8.GetBytes(configuredToken.Trim());
-            var actual = Encoding.UTF8.GetBytes(provided.Trim());
-            return expected.Length == actual.Length && CryptographicOperations.FixedTimeEquals(expected, actual);
+            return SsrTokenValidator.IsValid(request, configuredToken);
         }
 
         /// <summary>按配置顺序匹配第一条规则（命中即停，因此专用规则必须排在通用规则之前）。</summary>
@@ -150,6 +152,23 @@ namespace Blog.WebApi.Middleware
                 _ => clientIp ?? "unknown", // 默认 Ip 粒度
             };
             return $"blog:ratelimit:{rule.Name}:{identity}";
+        }
+
+        private static bool ShouldRecordRateLimit(string key)
+        {
+            var now = DateTimeOffset.UtcNow;
+            if (LastRateLimitRecorded.Count > 5000)
+            {
+                foreach (var pair in LastRateLimitRecorded)
+                {
+                    if (now - pair.Value > RateLimitRecordWindow)
+                        LastRateLimitRecorded.TryRemove(pair.Key, out _);
+                }
+            }
+            if (LastRateLimitRecorded.TryGetValue(key, out var last) && now - last < RateLimitRecordWindow)
+                return false;
+            LastRateLimitRecorded[key] = now;
+            return true;
         }
     }
 }

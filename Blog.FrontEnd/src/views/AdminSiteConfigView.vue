@@ -1,12 +1,10 @@
 <script setup lang="ts">
 import { computed, onMounted, ref } from 'vue'
 import { deleteSocialLink, getSiteConfig, getSocialLinks, saveSocialLinks, updateSiteConfig } from '@/api/site'
-import { backfillSlugs } from '@/api/seo'
 import { uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
 import {
   SITE_DESCRIPTION_MAX_LENGTH,
-  SITE_VERIFICATION_MAX_LENGTH,
   isOwnedMediaPath,
   siteDescriptionHint,
 } from '@/utils/seo'
@@ -14,7 +12,7 @@ import FormSkeleton from '@/ui/components/skeleton/FormSkeleton.vue'
 import SocialIcon from '@/ui/components/SocialIcon.vue'
 import { useSiteStore } from '@/stores/site'
 import { SiteConfigKey } from '@/types'
-import type { SlugBackfillResultDto, SocialLinkDto } from '@/types'
+import type { SocialLinkDto } from '@/types'
 
 const site = useSiteStore()
 
@@ -55,13 +53,10 @@ const basic = ref({
   foundingDate: '',
 })
 
-// ---------- SEO 与站点验证 ----------
+// ---------- SEO 配置 ----------
 const seo = ref({
   siteDescription: '',
   siteDefaultOgImage: '',
-  siteVerificationGoogle: '',
-  siteVerificationBing: '',
-  siteVerificationBaidu: '',
 })
 const savingSeo = ref(false)
 const uploadingSeoOg = ref(false)
@@ -81,9 +76,6 @@ async function loadConfig() {
   seo.value = {
     siteDescription: cfg.siteDescription ?? '',
     siteDefaultOgImage: cfg.siteDefaultOgImage ?? '',
-    siteVerificationGoogle: cfg.siteVerificationGoogle ?? '',
-    siteVerificationBing: cfg.siteVerificationBing ?? '',
-    siteVerificationBaidu: cfg.siteVerificationBaidu ?? '',
   }
 }
 
@@ -104,17 +96,6 @@ const seoOgImageError = computed(() => {
     ? ''
     : '默认 OG 图只允许使用本站上传的图片（地址须以 /api/files/ 开头）'
 })
-const verificationError = computed(() => {
-  const fields = [
-    seo.value.siteVerificationGoogle,
-    seo.value.siteVerificationBing,
-    seo.value.siteVerificationBaidu,
-  ]
-  return fields.some((value) => value.trim().length > SITE_VERIFICATION_MAX_LENGTH)
-    ? `站长验证码长度不能超过 ${SITE_VERIFICATION_MAX_LENGTH}`
-    : ''
-})
-
 /** 上传站点默认 OG 图（同封面/Logo：只允许上传，服务端 MediaPath 兜底） */
 async function onPickSeoOg(event: Event) {
   const input = event.target as HTMLInputElement
@@ -147,11 +128,6 @@ async function saveSeo() {
     errorMsg.value = seoOgImageError.value
     return
   }
-  if (verificationError.value) {
-    errorMsg.value = verificationError.value
-    return
-  }
-
   savingSeo.value = true
   errorMsg.value = ''
   seoMsg.value = ''
@@ -163,25 +139,10 @@ async function saveSeo() {
       seo.value.siteDescription.trim(),
       versionOf(SiteConfigKey.SiteDescription),
     )
-    await updateSiteConfig(
+    const latest = await updateSiteConfig(
       SiteConfigKey.SiteDefaultOgImage,
       seo.value.siteDefaultOgImage.trim(),
       versionOf(SiteConfigKey.SiteDefaultOgImage),
-    )
-    await updateSiteConfig(
-      SiteConfigKey.SiteVerificationGoogle,
-      seo.value.siteVerificationGoogle.trim(),
-      versionOf(SiteConfigKey.SiteVerificationGoogle),
-    )
-    await updateSiteConfig(
-      SiteConfigKey.SiteVerificationBing,
-      seo.value.siteVerificationBing.trim(),
-      versionOf(SiteConfigKey.SiteVerificationBing),
-    )
-    const latest = await updateSiteConfig(
-      SiteConfigKey.SiteVerificationBaidu,
-      seo.value.siteVerificationBaidu.trim(),
-      versionOf(SiteConfigKey.SiteVerificationBaidu),
     )
     versions.value = latest.versions ?? {}
     seoMsg.value = '已保存'
@@ -190,40 +151,6 @@ async function saveSeo() {
     errorMsg.value = e instanceof Error ? e.message : '保存失败'
   } finally {
     savingSeo.value = false
-  }
-}
-
-// ---------- 存量 slug 回填（AdminOnly，可能较慢） ----------
-const backfillBusy = ref(false)
-const backfillMsg = ref('')
-const backfillError = ref('')
-const backfillResult = ref<SlugBackfillResultDto | null>(null)
-
-async function runBackfill() {
-  if (backfillBusy.value) return
-  if (
-    !window.confirm(
-      '将用 DeepSeek 为仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug 生成可读短英文，可能耗时较久；人工设置过的 slug 不会被改动。继续？',
-    )
-  ) {
-    return
-  }
-
-  backfillBusy.value = true
-  backfillMsg.value = ''
-  backfillError.value = ''
-  backfillResult.value = null
-  try {
-    const res = await backfillSlugs()
-    backfillResult.value = res
-    backfillMsg.value =
-      res.totalUpdated > 0
-        ? `已更新 ${res.totalUpdated} 条（文章 ${res.postsUpdated} / 分类 ${res.categoriesUpdated} / 标签 ${res.tagsUpdated}）；剩余 ${res.totalRemaining} 条（文章 ${res.postsRemaining} / 分类 ${res.categoriesRemaining} / 标签 ${res.tagsRemaining}）`
-        : `本次没有需要回填的占位 slug；剩余 ${res.totalRemaining} 条`
-  } catch (e) {
-    backfillError.value = e instanceof Error ? e.message : '回填失败'
-  } finally {
-    backfillBusy.value = false
   }
 }
 
@@ -580,11 +507,11 @@ onMounted(load)
         </footer>
       </article>
 
-      <!-- SEO 与站点验证 -->
+      <!-- SEO 配置 -->
       <article class="panel panel-stack">
         <header class="panel-head">
-          <h2 class="panel-title">SEO 与站点验证</h2>
-          <span class="panel-hint">站点默认描述、默认分享图与站长平台验证码</span>
+          <h2 class="panel-title">SEO 配置</h2>
+          <span class="panel-hint">站点默认描述与默认分享图</span>
         </header>
 
         <p v-if="seoMsg" class="banner banner-success">{{ seoMsg }}</p>
@@ -648,41 +575,6 @@ onMounted(load)
           </span>
         </div>
 
-        <div class="form-grid-2">
-          <label class="field">
-            <span class="label">Google 站长验证码</span>
-            <input
-              v-model="seo.siteVerificationGoogle"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="google-site-verification 的 content 值"
-            />
-          </label>
-          <label class="field">
-            <span class="label">Bing 站长验证码</span>
-            <input
-              v-model="seo.siteVerificationBing"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="msvalidate.01 的 content 值"
-            />
-          </label>
-          <label class="field">
-            <span class="label">百度站长验证码</span>
-            <input
-              v-model="seo.siteVerificationBaidu"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="baidu-site-verification 的 content 值"
-            />
-          </label>
-        </div>
-        <span v-if="verificationError" class="hint-error">{{ verificationError }}</span>
-        <p class="hint">验证码只填 meta 标签的 content 值（不含 meta 标签本身）；留空则不输出对应验证 meta。</p>
-
         <footer class="panel-actions">
           <button
             class="btn btn-primary"
@@ -693,25 +585,6 @@ onMounted(load)
           </button>
         </footer>
 
-        <div class="seo-backfill">
-          <div class="seo-backfill-head">
-            <h3 class="seo-backfill-title">存量 slug 回填</h3>
-            <p class="hint">
-              用 DeepSeek 替换仍是占位形态（post-xxx / category-xxx / tag-xxx）的存量 slug；
-              人工设置过的 slug 不会被改动。可能耗时较久，可重复执行直到剩余为 0。
-            </p>
-          </div>
-          <p v-if="backfillMsg" class="banner banner-success">{{ backfillMsg }}</p>
-          <p v-if="backfillError" class="banner banner-error">{{ backfillError }}</p>
-          <p v-if="backfillResult && backfillResult.totalRemaining > 0" class="hint">
-            还有剩余项，可再次点击继续回填（本次每类最多处理 {{ backfillResult.limit }} 条）。
-          </p>
-          <div class="form-actions">
-            <button type="button" class="btn btn-ghost" :disabled="backfillBusy" @click="runBackfill">
-              {{ backfillBusy ? '回填中...（可能较慢）' : '回填存量 slug' }}
-            </button>
-          </div>
-        </div>
       </article>
 
       <!-- 社交链接 -->
@@ -797,26 +670,6 @@ onMounted(load)
 .seo-og-row .input {
   flex: 1 1 320px;
   min-width: 0;
-}
-
-.seo-backfill {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  padding-top: var(--space-4);
-  border-top: 1px dashed var(--border-subtle);
-}
-
-.seo-backfill-head {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-}
-
-.seo-backfill-title {
-  font: var(--text-h3);
-  font-size: 16px;
-  color: var(--text-strong);
 }
 
 /* ---------- Logo 上传 ---------- */

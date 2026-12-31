@@ -38,14 +38,27 @@ function defaultOrder(items: AdminNavItem[]): string[] {
   return items.map((item) => item.to)
 }
 
+/** 旧偏好兼容：文章管理旧路径 /admin 映射到新路径 /admin/posts（仅当新路径在导航项中） */
+const LEGACY_ADMIN_NAV_ALIASES: Record<string, string> = {
+  '/admin': '/admin/posts',
+}
+
+function normalizeNavTo(value: unknown, known: Set<string>): string | null {
+  if (typeof value !== 'string') return null
+  if (known.has(value)) return value
+  const mapped = LEGACY_ADMIN_NAV_ALIASES[value]
+  return mapped && known.has(mapped) ? mapped : null
+}
+
 function normalizeStringList(value: unknown, known: Set<string>): string[] | null {
   if (!Array.isArray(value)) return null
   const result: string[] = []
   const seen = new Set<string>()
   for (const entry of value) {
-    if (typeof entry !== 'string' || !known.has(entry) || seen.has(entry)) continue
-    seen.add(entry)
-    result.push(entry)
+    const normalized = normalizeNavTo(entry, known)
+    if (!normalized || seen.has(normalized)) continue
+    seen.add(normalized)
+    result.push(normalized)
   }
   return result
 }
@@ -219,4 +232,16 @@ export function orderedAdminNavItems(
     if (item) result.push(item)
   }
   return result
+}
+
+/**
+ * 进入后台 `/admin` 时默认打开的功能页：当前侧栏顺序（localStorage 偏好）的第一项。
+ * 无存储/坏数据/空导航时回退到默认顺序第一项（文章管理 /admin/posts）。
+ */
+export function firstAdminNavPath(
+  storage: AdminNavStorage | null | undefined,
+  items: AdminNavItem[] = ADMIN_NAV_ITEMS,
+): string {
+  const prefs = loadAdminNavPrefs(storage, items)
+  return orderedAdminNavItems(prefs, items)[0]?.to ?? items[0]?.to ?? '/admin/posts'
 }

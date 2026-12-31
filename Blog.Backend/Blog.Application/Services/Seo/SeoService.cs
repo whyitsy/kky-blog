@@ -3,7 +3,6 @@ using System.Xml.Linq;
 using Blog.Application.Common;
 using Blog.Application.Common.Exceptions;
 using Blog.Application.Interfaces;
-using Blog.Application.Services.Site;
 using Microsoft.Extensions.Options;
 
 namespace Blog.Application.Services.Seo
@@ -13,7 +12,7 @@ namespace Blog.Application.Services.Seo
     ///
     /// <para><b>数据边界</b></para>
     /// 只读取已发布且未软删的文章/专栏（查询层带全局软删过滤器 + <c>PublishedAt != null</c>）；
-    /// 草稿、软删、搜索页、私有路径绝不进入 sitemap/RSS。文章使用新的规范 slug 地址
+    /// 草稿、软删、搜索页、私有路径绝不进入 sitemap。文章使用新的规范 slug 地址
     /// （<c>/post/{slug}</c>），不输出旧 GUID 地址，也不做任何旧 URL 301。
     ///
     /// <para><b>规范域名</b></para>
@@ -29,17 +28,12 @@ namespace Blog.Application.Services.Seo
     {
         private static readonly TimeSpan SeoTtl = TimeSpan.FromMinutes(10);
 
-        private const int RssMaxItems = 20;
-        private const string Language = "zh-CN";
-
         private static readonly XNamespace SitemapNs = "http://www.sitemaps.org/schemas/sitemap/0.9";
-        private static readonly XNamespace AtomNs = "http://www.w3.org/2005/Atom";
 
         private readonly IPostQueryRepository _postQuery;
         private readonly ICategoryQueryRepository _categoryQuery;
         private readonly ITagQueryRepository _tagQuery;
         private readonly ICollectionQueryRepository _collectionQuery;
-        private readonly ISiteService _siteService;
         private readonly ICacheService _cache;
         private readonly SiteOptions _siteOptions;
 
@@ -48,7 +42,6 @@ namespace Blog.Application.Services.Seo
             ICategoryQueryRepository categoryQuery,
             ITagQueryRepository tagQuery,
             ICollectionQueryRepository collectionQuery,
-            ISiteService siteService,
             ICacheService cache,
             IOptions<SiteOptions> siteOptions)
         {
@@ -56,7 +49,6 @@ namespace Blog.Application.Services.Seo
             _categoryQuery = categoryQuery;
             _tagQuery = tagQuery;
             _collectionQuery = collectionQuery;
-            _siteService = siteService;
             _cache = cache;
             _siteOptions = siteOptions.Value;
         }
@@ -78,17 +70,6 @@ namespace Blog.Application.Services.Seo
             return _cache.GetOrCreateAsync(
                 CacheKeys.Robots(baseUrl),
                 _ => Task.FromResult(BuildRobotsTxt(baseUrl)),
-                SeoTtl,
-                cacheNull: false,
-                cancellationToken)!;
-        }
-
-        public Task<string> GetRssXmlAsync(CancellationToken cancellationToken = default)
-        {
-            var baseUrl = RequireBaseUrl();
-            return _cache.GetOrCreateAsync(
-                CacheKeys.Rss(baseUrl),
-                ct => BuildRssXmlAsync(baseUrl, ct),
                 SeoTtl,
                 cacheNull: false,
                 cancellationToken)!;
@@ -151,57 +132,6 @@ namespace Blog.Application.Services.Seo
             return XmlHeader + root.ToString(SaveOptions.DisableFormatting);
         }
 
-        private async Task<string> BuildRssXmlAsync(string baseUrl, CancellationToken cancellationToken)
-        {
-            var site = await _siteService.GetConfigAsync(cancellationToken);
-            var posts = await _postQuery.GetPublishedForSeoAsync(RssMaxItems, cancellationToken);
-
-            var siteName = string.IsNullOrWhiteSpace(site.SiteName) ? "My Blog" : site.SiteName.Trim();
-            var description = string.IsNullOrWhiteSpace(site.SiteDescription)
-                ? siteName
-                : site.SiteDescription.Trim();
-
-            DateTimeOffset? latest = posts.Count == 0
-                ? null
-                : posts
-                .Select(p => p.UpdatedAt ?? p.PublishedAt)
-                .Where(d => d.HasValue)
-                .Select(d => d!.Value)
-                .DefaultIfEmpty()
-                .Max();
-
-            var channel = new XElement("channel",
-                new XElement("title", siteName),
-                new XElement("link", $"{baseUrl}/"),
-                new XElement("description", description),
-                new XElement("language", Language),
-                new XElement("lastBuildDate", FormatRssDate(latest ?? DateTimeOffset.UtcNow)),
-                new XElement(AtomNs + "link",
-                    new XAttribute("href", $"{baseUrl}/rss.xml"),
-                    new XAttribute("rel", "self"),
-                    new XAttribute("type", "application/rss+xml")));
-
-            foreach (var post in posts)
-            {
-                if (string.IsNullOrWhiteSpace(post.Slug) || !post.PublishedAt.HasValue) continue;
-
-                var link = $"{baseUrl}/post/{post.Slug}";
-                channel.Add(new XElement("item",
-                    new XElement("title", post.Title),
-                    new XElement("link", link),
-                    new XElement("guid", new XAttribute("isPermaLink", "true"), link),
-                    new XElement("pubDate", FormatRssDate(post.PublishedAt.Value)),
-                    new XElement("description", post.Summary ?? string.Empty)));
-            }
-
-            var rss = new XElement("rss",
-                new XAttribute("version", "2.0"),
-                new XAttribute(XNamespace.Xmlns + "atom", AtomNs.NamespaceName),
-                channel);
-
-            return XmlHeader + rss.ToString(SaveOptions.DisableFormatting);
-        }
-
         private static string BuildRobotsTxt(string baseUrl) => string.Join("\n",
         [
             "User-agent: *",
@@ -237,9 +167,6 @@ namespace Blog.Application.Services.Seo
 
         private static string FormatIsoDate(DateTimeOffset value) =>
             value.ToString("yyyy-MM-ddTHH:mm:sszzz", CultureInfo.InvariantCulture);
-
-        private static string FormatRssDate(DateTimeOffset value) =>
-            value.ToUniversalTime().ToString("R", CultureInfo.InvariantCulture);
 
         private string RequireBaseUrl()
         {

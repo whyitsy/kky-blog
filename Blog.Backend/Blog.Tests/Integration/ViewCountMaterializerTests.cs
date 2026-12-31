@@ -12,7 +12,7 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Blog.Tests.Integration;
 
 /// <summary>
-/// A06/B12 的 ViewCount 物化测试：
+/// ViewCount 物化测试：
 ///   - 只把“非机器人 + page_view + target_type=post + target_id 非空”的事件计入 Posts.ViewCount；
 ///   - 一事件只计一次（ViewCountApplied 游标），重复运行不重复累加；
 ///   - 计完后清掉文章/站点统计缓存，公开详情接口能立即读到新值；

@@ -70,13 +70,7 @@ namespace Blog.Application.Interfaces
     public sealed record SeoPostAuditData(
         int PublishedCount,
         int FallbackSlugCount,
-        IReadOnlyList<SeoPostAuditRow> FallbackSlug,
-        int MissingSeoTitleCount,
-        IReadOnlyList<SeoPostAuditRow> MissingSeoTitle,
-        int MissingMetaDescriptionCount,
-        IReadOnlyList<SeoPostAuditRow> MissingMetaDescription,
-        int MissingOgImageCount,
-        IReadOnlyList<SeoPostAuditRow> MissingOgImage);
+        IReadOnlyList<SeoPostAuditRow> FallbackSlug);
 
     /// <summary>分类/标签占位 slug 与专栏 slug 缺失检查结果</summary>
     public sealed record SeoSlugAuditData(

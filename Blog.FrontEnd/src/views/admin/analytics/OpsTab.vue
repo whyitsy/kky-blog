@@ -4,14 +4,18 @@ import { getAnalyticsOps } from '@/api/analytics'
 import { useAnalyticsContext } from '@/composables/analyticsContext'
 import { useAnalyticsQuery } from '@/composables/useAnalyticsQuery'
 import KpiCard from '@/components/admin/analytics/KpiCard.vue'
+import ChartPanel from '@/components/admin/analytics/ChartPanel.vue'
 import DataTable from '@/components/admin/analytics/DataTable.vue'
 import AnalyticsMetaLine from '@/components/admin/analytics/AnalyticsMetaLine.vue'
+import LineTrendChart from '@/components/admin/charts/LineTrendChart.vue'
 import {
   formatDateTimeInZone,
+  formatDurationMs,
   formatNumber,
   formatPercent,
   sampleSufficient,
 } from '@/utils/analyticsFormat'
+import type { OpsRequestRouteDto } from '@/types'
 
 const ctx = useAnalyticsContext()
 const deps = [
@@ -34,13 +38,23 @@ const {
 
 const timezone = computed(() => data.value?.timezone ?? 'Asia/Shanghai')
 
+type KpiTone = 'default' | 'brand' | 'success' | 'warning' | 'danger'
+
+interface KpiCardView {
+  key: string
+  label: string
+  value: string
+  tone: KpiTone
+  note: string
+}
+
 const botCard = computed(() => {
   const p = data.value?.pipeline
   if (!data.value) return { value: '—', note: '' }
   const total = (p?.bots.botPageViews ?? 0) + (p?.bots.humanPageViews ?? 0)
-  if (total === 0) return { value: '—', note: p?.hasData ? '区间内暂无 page_view' : '区间内暂无事件' }
+  if (total === 0) return { value: '—', note: p?.hasData ? '区间内暂无页面浏览' : '区间内暂无事件' }
   if (!sampleSufficient(total)) {
-    return { value: '—', note: `样本不足（${formatNumber(total)} 次 page_view）` }
+    return { value: '—', note: `样本不足（${formatNumber(total)} 次页面浏览）` }
   }
   return {
     value: formatPercent(p?.bots.botRatio ?? null),
@@ -54,75 +68,241 @@ const pipelineCards = computed(() => {
   return [
     {
       key: 'total',
-      label: '事件总量（全表）',
+      label: '事件总量',
       value: formatNumber(p.totalEventCount),
-      hint: 'AnalyticsEvents 全表行数（含机器人、含所有时间；保留 730 天）。',
       note: '',
     },
     {
       key: 'eventsInRange',
       label: '区间内事件数',
       value: formatNumber(p.eventsInRange),
-      hint: '所选时间区间内的全部事件行数（含机器人）。',
       note: p.hasData ? '' : '区间内暂无事件',
     },
     {
       key: 'earliest',
       label: '最早事件时间',
       value: p.earliestEventAt ? formatDateTimeInZone(p.earliestEventAt, timezone.value) : '—',
-      hint: `按站点时区 ${timezone.value} 展示；全表最早事件。`,
       note: '',
     },
     {
       key: 'latest',
       label: '最近事件时间',
       value: p.latestEventAt ? formatDateTimeInZone(p.latestEventAt, timezone.value) : '—',
-      hint: `按站点时区 ${timezone.value} 展示；全表最近事件。`,
       note: '',
     },
     {
       key: 'retention',
       label: '事件保留期',
       value: `${formatNumber(p.retentionDays)} 天`,
-      hint: '原始事件与原始 IP 同周期保留（裁定 A08/A09：730 天）；过期由后台任务分批清理。',
       note: '',
     },
   ]
 })
 
-const phase3Items = computed(() => {
-  const n = data.value?.notAvailable
-  if (!n) return []
+/* ---- 请求指标 ---- */
+const SOURCE_LABELS: Record<string, string> = { webapi: 'WebApi', ssr: 'SSR' }
+function sourceLabel(source: string): string {
+  return SOURCE_LABELS[source] ?? source
+}
+
+const requestCards = computed<KpiCardView[]>(() => {
+  const m = data.value?.requestMetrics
+  if (!m) return []
+  const hasRequests = m.totalRequests > 0
   return [
     {
-      key: 'requestMetrics',
-      title: 'RequestMetrics（请求指标）',
-      desc: '4xx/5xx/429 趋势、慢请求；按路由模板/分钟或小时聚合，不含 IP/UA。',
-      available: n.requestMetrics,
+      key: 'total',
+      label: '请求总数',
+      value: formatNumber(m.totalRequests),
+      tone: 'brand',
+      note: '',
     },
     {
-      key: 'securityEvents',
-      title: 'SecurityEvents（安全事件）',
-      desc: '登录失败、限流、异常 IP；只存枚举/短文本，不存凭据，仅 Admin 可见。',
-      available: n.securityEvents,
+      key: 'clientErrors',
+      label: '4xx 客户端错误',
+      value: formatNumber(m.clientErrors),
+      tone: m.clientErrors > 0 ? 'warning' : 'default',
+      note: '',
     },
     {
-      key: 'seoRouteEvents',
-      title: 'SeoRouteEvents（SSR 失败/重定向）',
-      desc: 'SSR 产生的 404/301/410 记录与异常路径；不含 query/IP/UA。',
-      available: n.seoRouteEvents,
+      key: 'serverErrors',
+      label: '5xx 服务端错误',
+      value: formatNumber(m.serverErrors),
+      tone: m.serverErrors > 0 ? 'danger' : 'default',
+      note: '',
     },
     {
-      key: 'auditLogs',
-      title: 'AuditLogs（操作审计）',
-      desc: '管理操作「谁改了什么」；与匿名统计分表，Phase 3 可选。',
-      available: n.auditLogs,
+      key: 'rateLimited',
+      label: '429 限流',
+      value: formatNumber(m.rateLimited),
+      tone: m.rateLimited > 0 ? 'warning' : 'default',
+      note: '',
+    },
+    {
+      key: 'averageDuration',
+      label: '平均耗时',
+      value: hasRequests ? formatDurationMs(m.averageDurationMs) : '—',
+      tone: 'default',
+      note: hasRequests ? '' : '区间内暂无请求',
+    },
+    {
+      key: 'maxDuration',
+      label: '最大耗时',
+      value: hasRequests ? formatDurationMs(m.maxDurationMs) : '—',
+      tone: 'default',
+      note: hasRequests ? '' : '区间内暂无请求',
     },
   ]
 })
 
-const phaseLabel = computed(() => data.value?.notAvailable.phase ?? 'Phase 3')
+const requestTrendLabels = computed(() => (data.value?.requestMetrics.trend ?? []).map((p) => p.date))
+const requestTrendSeries = computed(() => {
+  const list = data.value?.requestMetrics.trend ?? []
+  return [
+    { key: 'requests', name: '请求数', values: list.map((p) => p.requests) },
+    { key: 'clientErrors', name: '4xx', values: list.map((p) => p.clientErrors) },
+    { key: 'serverErrors', name: '5xx', values: list.map((p) => p.serverErrors) },
+    { key: 'rateLimited', name: '429', values: list.map((p) => p.rateLimited) },
+  ]
+})
+const requestTrendEmpty = computed(() => (data.value?.requestMetrics.trend.length ?? 0) === 0)
+const requestTrendRows = computed(
+  () =>
+    (data.value?.requestMetrics.trend ?? []).map((p) => ({
+      date: p.date,
+      requests: p.requests,
+      clientErrors: p.clientErrors,
+      serverErrors: p.serverErrors,
+      rateLimited: p.rateLimited,
+    })) as Record<string, unknown>[],
+)
+const requestTrendColumns = [
+  { key: 'date', label: '日期' },
+  { key: 'requests', label: '请求数', align: 'right' as const },
+  { key: 'clientErrors', label: '4xx（不含 429）', align: 'right' as const },
+  { key: 'serverErrors', label: '5xx', align: 'right' as const },
+  { key: 'rateLimited', label: '429', align: 'right' as const },
+]
 
+function routeRows(list: OpsRequestRouteDto[] | undefined): Record<string, unknown>[] {
+  return (list ?? []).map((r) => ({
+    source: sourceLabel(r.source),
+    route: r.route,
+    method: r.method,
+    requests: r.requests,
+    clientErrors: r.clientErrors,
+    serverErrors: r.serverErrors,
+    rateLimited: r.rateLimited,
+    averageDurationMs: formatDurationMs(r.averageDurationMs),
+    maxDurationMs: formatDurationMs(r.maxDurationMs),
+  }))
+}
+const routeColumns = [
+  { key: 'source', label: '来源' },
+  { key: 'route', label: '路由', mono: true },
+  { key: 'method', label: '方法', mono: true },
+  { key: 'requests', label: '请求数', align: 'right' as const },
+  { key: 'clientErrors', label: '4xx', align: 'right' as const },
+  { key: 'serverErrors', label: '5xx', align: 'right' as const },
+  { key: 'rateLimited', label: '429', align: 'right' as const },
+  { key: 'averageDurationMs', label: '平均耗时', align: 'right' as const },
+  { key: 'maxDurationMs', label: '最大耗时', align: 'right' as const },
+]
+const topRouteRows = computed(() => routeRows(data.value?.requestMetrics.topRoutes))
+const slowRouteRows = computed(() => routeRows(data.value?.requestMetrics.slowRoutes))
+
+/* ---- 安全事件 ---- */
+const SECURITY_EVENT_LABELS: Record<string, string> = {
+  login_failed: '登录失败',
+  rate_limited: '限流触发',
+}
+function securityEventTypeLabel(type: string | null | undefined): string {
+  if (!type) return '—'
+  return SECURITY_EVENT_LABELS[type] ?? type
+}
+
+const securityCards = computed<KpiCardView[]>(() => {
+  const s = data.value?.securityEvents
+  if (!s) return []
+  return [
+    {
+      key: 'total',
+      label: '安全事件总数',
+      value: formatNumber(s.totalEvents),
+      tone: s.totalEvents > 0 ? 'warning' : 'default',
+      note: s.totalEvents === 0 ? '区间内暂无安全事件' : '',
+    },
+    {
+      key: 'loginFailed',
+      label: '登录失败',
+      value: formatNumber(s.loginFailedCount),
+      tone: s.loginFailedCount > 0 ? 'danger' : 'default',
+      note: '',
+    },
+    {
+      key: 'rateLimited',
+      label: '限流触发',
+      value: formatNumber(s.rateLimitedCount),
+      tone: s.rateLimitedCount > 0 ? 'warning' : 'default',
+      note: '',
+    },
+  ]
+})
+
+const securityIpRows = computed(
+  () =>
+    (data.value?.securityEvents.topIps ?? []).map((ip) => ({
+      ipAddress: ip.ipAddress,
+      eventCount: ip.eventCount,
+      lastSeenAt: formatDateTimeInZone(ip.lastSeenAt, timezone.value),
+      lastEventType: securityEventTypeLabel(ip.lastEventType),
+    })) as Record<string, unknown>[],
+)
+const securityIpColumns = [
+  { key: 'ipAddress', label: 'IP（完整）', mono: true },
+  { key: 'eventCount', label: '事件数', align: 'right' as const },
+  { key: 'lastSeenAt', label: '最近时间' },
+  { key: 'lastEventType', label: '最近类型' },
+]
+
+const securityEventRows = computed(
+  () =>
+    (data.value?.securityEvents.recentEvents ?? []).map((e) => ({
+      id: e.id,
+      occurredAt: formatDateTimeInZone(e.occurredAt, timezone.value),
+      eventType: securityEventTypeLabel(e.eventType),
+      accountId: e.accountId ?? '—',
+      detail: e.detail ?? '—',
+    })) as Record<string, unknown>[],
+)
+const securityEventColumns = [
+  { key: 'occurredAt', label: '时间' },
+  { key: 'eventType', label: '类型' },
+  { key: 'accountId', label: '账号', mono: true },
+  { key: 'detail', label: '说明' },
+]
+
+/* ---- 操作审计 ---- */
+const auditRows = computed(
+  () =>
+    (data.value?.auditLogs.recentEvents ?? []).map((a) => ({
+      id: a.id,
+      occurredAt: formatDateTimeInZone(a.occurredAt, timezone.value),
+      actor: a.actorEmail ?? a.actorUserId ?? '—',
+      action: a.action,
+      target: a.targetId ? `${a.targetType} / ${a.targetId}` : a.targetType,
+      summary: a.summary,
+    })) as Record<string, unknown>[],
+)
+const auditColumns = [
+  { key: 'occurredAt', label: '时间' },
+  { key: 'actor', label: '操作者' },
+  { key: 'action', label: '动作', mono: true },
+  { key: 'target', label: '目标' },
+  { key: 'summary', label: '摘要' },
+]
+
+/* ---- 账号与第三方登录 ---- */
 const accountItems = computed(() => {
   const a = data.value?.accounts
   const links = data.value?.authorLinks
@@ -181,46 +361,173 @@ const externalLoginColumns = [
         :timezone="data.timezone"
         :data-since="data.dataSince"
         :updated-at="lastUpdated"
-        :extra="data.hasData ? '' : '所选区间暂无事件数据'"
       />
 
-      <section class="panel phase3-panel" aria-labelledby="ops-phase3-title">
+      <section class="panel" aria-labelledby="ops-requests-title">
         <div class="panel-head">
           <div>
-            <h2 id="ops-phase3-title" class="panel-title">
-              Phase 3 待接入
-              <span class="badge badge-pill badge-warning">{{ phaseLabel }}</span>
-            </h2>
-            <p class="panel-hint">
-              按裁定 B16/B17：安全/运维/审计数据源属于 Phase 3，当前不建 RequestMetrics / SecurityEvents /
-              SeoRouteEvents / AuditLogs 表；以下仅占位，不展示伪造的 4xx、登录失败或限流数据。
-            </p>
+            <h2 id="ops-requests-title" class="panel-title">请求指标（WebApi + SSR）</h2>
           </div>
         </div>
-        <div class="phase3-grid">
-          <article v-for="item in phase3Items" :key="item.key" class="phase3-item">
-            <header class="phase3-item-head">
-              <h3 class="phase3-title">{{ item.title }}</h3>
-              <span class="badge badge-pill" :class="item.available ? 'badge-success' : 'badge-warning'">
-                {{ item.available ? '已接入' : `待接入（${phaseLabel}）` }}
-              </span>
-            </header>
-            <p class="phase3-desc">{{ item.desc }}</p>
-            <p class="phase3-empty">
-              {{ item.available ? '数据源已接入，可在此扩展图表。' : '尚无数据源；接入后在此展示，不会用估算值填充。' }}
-            </p>
-          </article>
+        <div class="kpi-grid">
+          <KpiCard
+            v-for="card in requestCards"
+            :key="card.key"
+            :label="card.label"
+            :value="card.value"
+            :tone="card.tone"
+            :note="card.note"
+          />
         </div>
+      </section>
+
+      <ChartPanel
+        title="请求趋势（请求数 / 4xx / 5xx / 429）"
+        :loading="loading"
+        :error="error"
+        :empty="requestTrendEmpty"
+        empty-title="暂无请求趋势"
+        empty-text="所选区间暂无请求趋势"
+        :has-data="Boolean(data)"
+        :default-view="data.requestMetrics.trend.length > 0 ? 'chart' : 'table'"
+        @retry="reload"
+      >
+        <LineTrendChart :labels="requestTrendLabels" :series="requestTrendSeries" unit="次" />
+        <template #table>
+          <DataTable :columns="requestTrendColumns" :rows="requestTrendRows" max-height="320px" />
+        </template>
+      </ChartPanel>
+
+      <div class="analytics-grid two-cols">
+        <section class="panel" aria-labelledby="ops-top-routes-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="ops-top-routes-title" class="panel-title">Top 路由（按请求数）</h2>
+            </div>
+          </div>
+          <DataTable
+            :columns="routeColumns"
+            :rows="topRouteRows"
+            empty-text="所选区间暂无请求指标"
+            max-height="360px"
+          />
+        </section>
+
+        <section class="panel" aria-labelledby="ops-slow-routes-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="ops-slow-routes-title" class="panel-title">最慢路由（按最大耗时）</h2>
+            </div>
+          </div>
+          <DataTable
+            :columns="routeColumns"
+            :rows="slowRouteRows"
+            empty-text="所选区间暂无请求指标"
+            max-height="360px"
+          />
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="ops-security-title">
+        <div class="panel-head">
+          <div>
+            <h2 id="ops-security-title" class="panel-title">安全事件（登录失败 / 限流）</h2>
+          </div>
+        </div>
+        <div class="kpi-grid">
+          <KpiCard
+            v-for="card in securityCards"
+            :key="card.key"
+            :label="card.label"
+            :value="card.value"
+            :tone="card.tone"
+            :note="card.note"
+          />
+        </div>
+      </section>
+
+      <div class="analytics-grid two-cols">
+        <section class="panel" aria-labelledby="ops-security-ips-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="ops-security-ips-title" class="panel-title">
+                Top IP（完整 IP）
+                <span class="badge badge-pill badge-brand">{{ formatNumber(data.securityEvents.topIps.length) }} 个</span>
+              </h2>
+            </div>
+          </div>
+          <DataTable
+            :columns="securityIpColumns"
+            :rows="securityIpRows"
+            row-key="ipAddress"
+            empty-text="所选区间暂无安全事件 IP"
+            max-height="320px"
+          />
+        </section>
+
+        <section class="panel" aria-labelledby="ops-security-recent-title">
+          <div class="panel-head">
+            <div>
+              <h2 id="ops-security-recent-title" class="panel-title">
+                最近安全事件
+                <span class="badge badge-pill badge-brand">{{ formatNumber(data.securityEvents.recentEvents.length) }} 条</span>
+              </h2>
+            </div>
+          </div>
+          <DataTable
+            :columns="securityEventColumns"
+            :rows="securityEventRows"
+            row-key="id"
+            empty-text="所选区间暂无安全事件"
+            max-height="360px"
+          >
+            <template #cell-detail="{ row }">
+              <span class="wrap-cell" :title="String(row.detail)">{{ row.detail }}</span>
+            </template>
+          </DataTable>
+          <p
+            v-if="data.securityEvents.totalEvents > data.securityEvents.recentEvents.length"
+            class="result-count-note"
+          >
+            共 {{ formatNumber(data.securityEvents.totalEvents) }} 条，仅展示最近
+            {{ formatNumber(data.securityEvents.recentEvents.length) }} 条。
+          </p>
+        </section>
+      </div>
+
+      <section class="panel" aria-labelledby="ops-audit-title">
+        <div class="panel-head">
+          <div>
+              <h2 id="ops-audit-title" class="panel-title">
+                操作审计（最近日志）
+                <span class="badge badge-pill badge-brand">{{ formatNumber(data.auditLogs.totalEvents) }} 条</span>
+              </h2>
+            </div>
+        </div>
+        <DataTable
+          :columns="auditColumns"
+          :rows="auditRows"
+          row-key="id"
+          empty-text="所选区间暂无操作审计"
+          max-height="360px"
+        >
+          <template #cell-summary="{ row }">
+            <span class="wrap-cell" :title="String(row.summary)">{{ row.summary }}</span>
+          </template>
+        </DataTable>
+        <p
+          v-if="data.auditLogs.totalEvents > data.auditLogs.recentEvents.length"
+          class="result-count-note"
+        >
+          共 {{ formatNumber(data.auditLogs.totalEvents) }} 条，仅展示最近
+          {{ formatNumber(data.auditLogs.recentEvents.length) }} 条。
+        </p>
       </section>
 
       <section class="panel" aria-labelledby="ops-pipeline-title">
         <div class="panel-head">
           <div>
-            <h2 id="ops-pipeline-title" class="panel-title">采集管道健康（现有匿名事件表）</h2>
-            <p class="panel-hint">
-              只统计 AnalyticsEvents 匿名事件；不包含 HTTP 状态码/登录失败（Phase 3 独立表）。时间按站点时区
-              {{ data.timezone }} 展示。
-            </p>
+            <h2 id="ops-pipeline-title" class="panel-title">采集管道健康</h2>
           </div>
         </div>
         <div class="kpi-grid">
@@ -229,30 +536,22 @@ const externalLoginColumns = [
             :key="card.key"
             :label="card.label"
             :value="card.value"
-            :hint="card.hint"
             :note="card.note"
           />
           <KpiCard
-            label="机器人访问占比（page_view）"
+            label="机器人访问占比"
             :value="botCard.value"
             :note="botCard.note"
-            hint="区间内 page_view 的机器人占比；机器人事件保留但不进入用户指标；样本 <30 时显示 —。"
             tone="warning"
           />
         </div>
-        <p v-if="!data.hasData" class="panel-foot-hint">
-          所选区间没有事件记录；上方「事件总量」「最早/最近事件时间」仍按全表展示，机器人占比不伪造。
-        </p>
       </section>
 
       <div class="analytics-grid two-cols">
         <section class="panel" aria-labelledby="ops-accounts-title">
           <div class="panel-head">
             <div>
-              <h2 id="ops-accounts-title" class="panel-title">账号与作者（现有对象）</h2>
-              <p class="panel-hint">
-                来自 Users / Authors 现有字段，只有最近一次登录时间，没有登录历史趋势；作者与登录账号是两个对象。
-              </p>
+              <h2 id="ops-accounts-title" class="panel-title">账号与作者</h2>
             </div>
           </div>
           <div class="stat-grid">
@@ -267,9 +566,6 @@ const externalLoginColumns = [
           <div class="panel-head">
             <div>
               <h2 id="ops-external-title" class="panel-title">第三方登录绑定</h2>
-              <p class="panel-hint">
-                来自 ExternalLogins；只保存登录证明（平台 + 第三方用户 Id + 最近登录时间），不保存第三方资料或 token。
-              </p>
             </div>
           </div>
           <DataTable
@@ -280,20 +576,6 @@ const externalLoginColumns = [
         </section>
       </div>
 
-      <section class="panel" aria-labelledby="ops-visits-note-title">
-        <div class="panel-head">
-          <div>
-            <h2 id="ops-visits-note-title" class="panel-title">访问明细与安全边界</h2>
-            <p class="panel-hint">
-              访问明细（最近访问）在「总览」页签展示最近 10 条且 IP 脱敏；完整明细接口 GET /api/admin/analytics/visits
-              需 AdminOnly，不缓存、不导出、不写应用日志。完整 IP 仅安全场景在保留期内可见（裁定 A08）。
-            </p>
-          </div>
-        </div>
-        <p class="muted">
-          当前不做实时在线人数、周报、作者自助数据、Giscus 评论数或 CWV RUM（均按裁定后置）；运维页不展示这些指标。
-        </p>
-      </section>
     </template>
   </div>
 </template>
@@ -370,55 +652,16 @@ const externalLoginColumns = [
   font-weight: 700;
   color: var(--text-strong);
 }
-.panel-hint {
-  margin: var(--space-1) 0 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
-.panel-foot-hint {
+.result-count-note {
   margin: var(--space-3) 0 0;
   font: var(--text-caption);
   color: var(--text-subtle);
 }
-.phase3-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 240px), 1fr));
-  gap: var(--space-3);
-}
-.phase3-item {
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-2);
-  padding: var(--space-3);
-  border: 1px dashed var(--border-default);
-  border-radius: var(--radius-md);
-  background: color-mix(in srgb, var(--bg-raised) 40%, transparent);
-}
-.phase3-item-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: var(--space-2);
-  flex-wrap: wrap;
-}
-.phase3-title {
-  margin: 0;
-  font: var(--text-body-sm);
-  font-weight: 700;
-  color: var(--text-strong);
-}
-.phase3-desc {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-muted);
-  line-height: 1.7;
-}
-.phase3-empty {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
+.wrap-cell {
+  display: inline-block;
+  max-width: 420px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .stat-grid {
   display: grid;

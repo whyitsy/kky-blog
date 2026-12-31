@@ -119,9 +119,10 @@ services:
       # 生产必须由 docker-compose.prod.yml 强制要求 .env 注入随机值（≥32 字节）。
       Analytics__VisitorHashSecret: ${ANALYTICS_VISITOR_HASH_SECRET:-dev-only-insecure-analytics-visitor-hash-secret-do-not-use-in-production-0123456789}
 
-      # SSR 内部只读调用令牌（B11）：SSR 在调用公开只读接口时带 X-SSR-Internal-Token，
-      # 令牌匹配的公开 GET/HEAD 免除按 IP 限流（POST/后台/认证不受影响）。
-      # 本地默认空 = 不启用豁免；生产由 docker-compose.prod.yml 强制要求 .env 注入。
+      # SSR 内部令牌（B11 + Phase 3 上报）：SSR 调用公开只读接口时带 X-SSR-Internal-Token，
+      # 令牌匹配的公开 GET/HEAD 免除按 IP 限流；SSR 向 /api/internal/* 上报请求指标与
+      # SEO 路由事件（301/404/410）也使用同一个令牌（Nginx 公网入口对 /api/internal 返回 404）。
+      # 本地默认空 = 不启用豁免与上报；生产由 docker-compose.prod.yml 强制要求 .env 注入。
       Ssr__InternalToken: ${SSR_INTERNAL_TOKEN:-}
 
       # 第三方登录：非敏感值给默认值，Secret 从 .env 注入。
@@ -197,7 +198,7 @@ services:
       SSR_API_BASE: http://webapi:8080
       # 与 WebApi 的 Site__PublicBaseUrl 同值；生产在 docker-compose.prod.yml 中强制必填
       SITE_PUBLIC_BASE_URL: ${SITE_PUBLIC_BASE_URL:-http://localhost:8080}
-      # 可选内部服务令牌：有值时 SSR→WebApi 携带 X-SSR-Internal-Token（WebApi 侧支持后生效）
+      # 内部服务令牌：有值时 SSR→WebApi 携带 X-SSR-Internal-Token（公开只读限流豁免 + 内部指标/SEO 上报）
       SSR_INTERNAL_TOKEN: ${SSR_INTERNAL_TOKEN:-}
       # SSR 内部调 API 超时（毫秒）与整页渲染超时（毫秒）
       SSR_API_TIMEOUT_MS: "${SSR_API_TIMEOUT_MS:-5000}"

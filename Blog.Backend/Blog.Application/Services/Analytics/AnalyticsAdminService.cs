@@ -7,7 +7,7 @@ namespace Blog.Application.Services.Analytics
     /// <summary>
     /// 后台分析查询编排。
     ///
-    /// <para><b>口径（与 docs/数据分析与图表方案.md §2.3 一致）</b>：</para>
+    /// <para><b>口径（与 docs/分析后端接口契约.md 一致）</b>：</para>
     /// <list type="bullet">
     ///   <item>PV：非机器人 <c>page_view</c> 事件数（去重由前端同标签 30s + 服务端 EventId 幂等负责）。</item>
     ///   <item>UV：区间内非机器人事件去重 VisitorId 数（不跨日相加）。</item>

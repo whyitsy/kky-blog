@@ -167,7 +167,7 @@ namespace Blog.Application.Services.Post
 
         public async Task<PostDetailDto> CreateAsync(CreatePostRequest request, CancellationToken cancellationToken = default)
         {
-            ValidateInput(request.Title, request.Content, request.Summary, request.SeoTitle, request.MetaDescription);
+            ValidateInput(request.Title, request.Content, request.Summary);
 
             // 未登录不允许创建（无认证时角色为 null）
             if (!_currentUser.IsAuthenticated)
@@ -190,10 +190,7 @@ namespace Blog.Application.Services.Post
                 // 封面只接受本站上传的地址（同头像，详见 MediaPath 的说明）
                 MediaPath.Validate(request.CoverImage, "封面"),
                 createdByUserId: _currentUser.UserId,
-                publishNow: request.Publish,
-                seoTitle: SlugRules.NormalizeOptional(request.SeoTitle),
-                metaDescription: SlugRules.NormalizeOptional(request.MetaDescription),
-                ogImage: NormalizeOgImage(request.OgImage));
+                publishNow: request.Publish);
 
             // slug：显式传入 → 校验+冲突 4003；留空 → DeepSeek 生成，失败回退 post-{Id前12位hex}
             var slug = await ResolveCreateSlugAsync(request.Slug, request.Title, post.Id, cancellationToken);
@@ -211,7 +208,7 @@ namespace Blog.Application.Services.Post
 
         public async Task<PostDetailDto> UpdateAsync(Guid id, UpdatePostRequest request, CancellationToken cancellationToken = default)
         {
-            ValidateInput(request.Title, request.Content, request.Summary, request.SeoTitle, request.MetaDescription);
+            ValidateInput(request.Title, request.Content, request.Summary);
 
             var post = await _posts.GetByIdAsync(id, cancellationToken)
                 ?? throw new BusinessException("文章不存在", ErrorCodes.NotFound);
@@ -223,23 +220,13 @@ namespace Blog.Application.Services.Post
 
             var slug = await ResolveUpdateSlugAsync(post, request.Slug, request.Title, cancellationToken);
 
-            // SEO 字段：null = 保留原值（不让旧管理端调用清空 SEO）；空字符串 = 清空
-            var seoTitle = request.SeoTitle is null ? post.SeoTitle : SlugRules.NormalizeOptional(request.SeoTitle);
-            var metaDescription = request.MetaDescription is null
-                ? post.MetaDescription
-                : SlugRules.NormalizeOptional(request.MetaDescription);
-            var ogImage = request.OgImage is null ? post.OgImage : NormalizeOgImage(request.OgImage);
-
             post.Update(
                 request.Title,
                 request.Content,
                 request.Summary,
                 request.CategoryId,
                 MediaPath.Validate(request.CoverImage, "封面"),
-                slug,
-                seoTitle,
-                metaDescription,
-                ogImage);
+                slug);
             await ApplyTagsAsync(post, request.TagIds, cancellationToken);
             await ApplyCollectionsAsync(post, request.CollectionIds, cancellationToken);
 
@@ -414,7 +401,7 @@ namespace Blog.Application.Services.Post
 
         private Task InvalidatePostCachesAsync(CancellationToken cancellationToken)
         {
-            // 文章变更影响所有列表/详情/归档、sitemap/RSS 与统计缓存
+            // 文章变更影响所有列表/详情/归档、sitemap 与统计缓存
             return Task.WhenAll(
                 _cache.RemoveByPrefixAsync(CacheKeys.PostsPrefix, cancellationToken),
                 _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken),
@@ -442,8 +429,7 @@ namespace Blog.Application.Services.Post
         /// 于是超长时一路穿到数据库，抛 <c>DbUpdateException</c>，
         /// 用户看到的是「服务器内部错误」而不是「摘要太长了」。</para>
         /// </summary>
-        private static void ValidateInput(string title, string content, string? summary,
-            string? seoTitle = null, string? metaDescription = null)
+        private static void ValidateInput(string title, string content, string? summary)
         {
             if (string.IsNullOrWhiteSpace(title))
                 throw new BusinessException("标题不能为空", ErrorCodes.InvalidArgument);
@@ -453,18 +439,6 @@ namespace Blog.Application.Services.Post
                 throw new BusinessException("内容不能为空", ErrorCodes.InvalidArgument);
 
             FieldLimits.EnsureLength(summary, FieldLimits.PostSummary, "摘要");
-            FieldLimits.EnsureLength(seoTitle, FieldLimits.PostSeoTitle, "SEO 标题");
-            FieldLimits.EnsureLength(metaDescription, FieldLimits.PostMetaDescription, "Meta 描述");
-        }
-
-        /// <summary>
-        /// OG 图：只允许本站媒体地址（复用 MediaPath 白名单）；空值归一化为 null。
-        /// 写入前校验，非法即 4001。
-        /// </summary>
-        private static string? NormalizeOgImage(string? ogImage)
-        {
-            if (string.IsNullOrWhiteSpace(ogImage)) return null;
-            return MediaPath.Validate(ogImage, "OG 图");
         }
 
         /// <summary>创建时的 slug：显式 → 校验/唯一；留空 → 自动生成（DeepSeek → fallback）</summary>

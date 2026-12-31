@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Blog.WebApi.Controllers
 {
     /// <summary>
-    /// 公开 SEO 端点（匿名）：<c>/sitemap.xml</c>、<c>/robots.txt</c>、<c>/rss.xml</c>。
+    /// 公开 SEO 端点（匿名）：<c>/sitemap.xml</c>、<c>/robots.txt</c>。
     ///
     /// <para><b>为什么不在 /api 下</b>：这些是搜索引擎/阅读器按站点根路径发现的资源，
     /// Nginx 会精确匹配后反代到 WebApi；路径也与 <c>robots.txt</c> 里的 Sitemap 一致。</para>
@@ -44,13 +44,5 @@ namespace Blog.WebApi.Controllers
             return Content(text, "text/plain; charset=utf-8");
         }
 
-        /// <summary>RSS 2.0：最近已发布文章（绝对 URL、规范 slug 地址）</summary>
-        [HttpGet("/rss.xml")]
-        public async Task<IActionResult> GetRss(CancellationToken cancellationToken)
-        {
-            var xml = await _seo.GetRssXmlAsync(cancellationToken);
-            Response.Headers.CacheControl = CacheControlValue;
-            return Content(xml, "application/rss+xml; charset=utf-8");
-        }
     }
 }

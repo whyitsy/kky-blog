@@ -1,6 +1,6 @@
 namespace Blog.Application.Services.Seo
 {
-    /// <summary>sitemap/RSS 用的已发布文章条目（只含公开可索引字段，不含正文）</summary>
+    /// <summary>sitemap 用的已发布文章条目（只含公开可索引字段，不含正文）</summary>
     public sealed record SeoPostEntryDto(
         Guid Id,
         string Title,

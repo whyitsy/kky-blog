@@ -9,7 +9,7 @@ using Microsoft.Extensions.Options;
 namespace Blog.Tests.Integration;
 
 /// <summary>
-/// 站点级 SEO 配置与公开 SEO 端点（sitemap.xml / robots.txt / rss.xml）的集成测试。
+/// 站点级 SEO 配置与公开 SEO 端点（sitemap.xml / robots.txt）的集成测试。
 /// 同时验证旧公开路径 /post/{guid} 不被新路由处理（不 301、不 200）。
 /// </summary>
 [Collection(BlogApiCollection.Name)]
@@ -77,42 +77,11 @@ public sealed class SeoPublicEndpointsTests
         var updatedOg = await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDefaultOgImage", ogUrl);
         Assert.Equal(ogUrl, updatedOg.SiteDefaultOgImage);
 
-        // 站长验证码三个字段：可写可读，超长被拒
-        var google = $"google-{Guid.NewGuid():N}";
-        var bing = $"bing-{Guid.NewGuid():N}";
-        var baidu = $"baidu-{Guid.NewGuid():N}";
-
-        var afterGoogle = await SeoTestSupport.PutSiteConfigAsync(
-            _api, admin, "SiteVerificationGoogle", $"  {google}  ");
-        Assert.Equal(google, afterGoogle.SiteVerificationGoogle);
-
-        var afterBing = await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBing", bing);
-        Assert.Equal(bing, afterBing.SiteVerificationBing);
-
-        var afterBaidu = await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBaidu", baidu);
-        Assert.Equal(baidu, afterBaidu.SiteVerificationBaidu);
-        Assert.Equal(google, afterBaidu.SiteVerificationGoogle);
-
-        var tooLongVerify = await _api.CallAsync<SeoSiteConfig>(
-            HttpMethod.Put, "/api/site/config", admin,
-            new
-            {
-                key = "SiteVerificationGoogle",
-                value = new string('v', FieldLimits.SiteVerificationCode + 1),
-                version = await SeoTestSupport.VersionOfConfigAsync(_api, "SiteVerificationGoogle"),
-            });
-        Assert.Equal(HttpStatusCode.BadRequest, tooLongVerify.Status);
-        Assert.Equal(Codes.InvalidArgument, tooLongVerify.Code);
-        Assert.Contains("Google", tooLongVerify.Message);
-
         var final = await SeoTestSupport.GetSiteConfigAsync(_api);
         Assert.Equal(ogUrl, final.SiteDefaultOgImage);
-        Assert.Equal(google, final.SiteVerificationGoogle);
-        Assert.Equal(bing, final.SiteVerificationBing);
-        Assert.Equal(baidu, final.SiteVerificationBaidu);
     }
 
-    // ------------------------------------------------------------------ sitemap / robots / rss
+    // ------------------------------------------------------------------ sitemap / robots
 
     [Fact]
     public async Task Sitemap_只含规范slugURL_排除草稿软删搜索与私有路径_内容变更后缓存失效()
@@ -216,58 +185,6 @@ public sealed class SeoPublicEndpointsTests
         Assert.DoesNotContain("baidu", lower);
         Assert.DoesNotContain("yandex", lower);
         Assert.DoesNotContain("search console", lower);
-    }
-
-    [Fact]
-    public async Task Rss_最近已发布文章_绝对URL_排除草稿软删_站点描述变更后缓存失效()
-    {
-        var admin = await AdminAsync();
-
-        var publishedSlug = $"seo-rss-{Guid.NewGuid():N}";
-        var published = await SeoTestSupport.CreatePostAsync(
-            _api, admin, publish: true, slug: publishedSlug,
-            title: $"RSS 测试文章-{Guid.NewGuid():N}");
-        var draftSlug = $"seo-rss-draft-{Guid.NewGuid():N}";
-        await SeoTestSupport.CreatePostAsync(_api, admin, publish: false, slug: draftSlug);
-        var deletedSlug = $"seo-rss-deleted-{Guid.NewGuid():N}";
-        var toDelete = await SeoTestSupport.CreatePostAsync(_api, admin, publish: true, slug: deletedSlug);
-        await _api.CallAsync<object>(
-            HttpMethod.Delete, $"/api/posts/{toDelete.Id}?version={toDelete.Version}", admin);
-
-        // 先写一个唯一的站点描述，验证 RSS 使用它且站点配置变更会清 SEO 缓存
-        var description = $"RSS 站点描述-{Guid.NewGuid():N}";
-        await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDescription", description);
-
-        using var client = _fixture.CreateClient();
-        var response = await client.GetAsync("/rss.xml");
-        var xml = await response.Content.ReadAsStringAsync();
-        var baseUrl = BaseUrl;
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/rss+xml", response.Content.Headers.ContentType?.MediaType);
-        Assert.Equal("utf-8", response.Content.Headers.ContentType?.CharSet);
-
-        var doc = XDocument.Parse(xml);
-        var channel = doc.Root!.Element("channel")!;
-        Assert.Equal(description, channel.Element("description")?.Value);
-
-        var links = channel.Elements("item").Select(i => i.Element("link")?.Value).ToList();
-        Assert.Contains($"{baseUrl}/post/{publishedSlug}", links);
-        Assert.DoesNotContain(links, l => l is not null && l.Contains(draftSlug));
-        Assert.DoesNotContain(links, l => l is not null && l.Contains(deletedSlug));
-        Assert.All(links, l => Assert.StartsWith(baseUrl, l));
-
-        // RSS 中对应 item 的标题/guid
-        var item = channel.Elements("item").Single(i => i.Element("link")?.Value == $"{baseUrl}/post/{publishedSlug}");
-        Assert.Equal(published.Title, item.Element("title")?.Value);
-        Assert.Equal($"{baseUrl}/post/{publishedSlug}", item.Element("guid")?.Value);
-
-        // 更新站点描述后，RSS 缓存失效并输出新描述
-        var newDescription = $"RSS 新描述-{Guid.NewGuid():N}";
-        await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDescription", newDescription);
-        var refreshed = await client.GetAsync("/rss.xml");
-        var refreshedDoc = XDocument.Parse(await refreshed.Content.ReadAsStringAsync());
-        Assert.Equal(newDescription, refreshedDoc.Root!.Element("channel")!.Element("description")?.Value);
     }
 
     // ------------------------------------------------------------------ 旧 URL

@@ -27,9 +27,6 @@ namespace Blog.Application.Services.Post
         string Content,
         string Summary,
         string CoverImage,
-        string? SeoTitle,
-        string? MetaDescription,
-        string? OgImage,
         Guid? CategoryId,
         string? CategoryName,
         string? CategorySlug,
@@ -56,7 +53,6 @@ namespace Blog.Application.Services.Post
     /// AuthorId：署名作者，仅管理员可指定；作者身份登录时忽略（强制为自己）。
     /// Slug：可选。留空时由 DeepSeek 生成，失败/未配置时回退 post-{Id前12位hex}；
     /// 显式传入时校验格式（非法 4001）与唯一性（冲突 4003）。
-    /// SeoTitle / MetaDescription / OgImage：可选；OgImage 只允许本站媒体地址。
     /// </summary>
     public record CreatePostRequest(
         string Title,
@@ -68,17 +64,12 @@ namespace Blog.Application.Services.Post
         List<Guid>? CollectionIds,
         Guid? AuthorId,
         bool Publish = true,
-        string? Slug = null,
-        string? SeoTitle = null,
-        string? MetaDescription = null,
-        string? OgImage = null
+        string? Slug = null
     );
 
     /// <summary>
     /// 更新文章：Version 为乐观锁版本号，并发冲突时返回 409。
-    /// 可选 SEO 字段语义（为避免旧管理端调用把已有 SEO 清空）：
-    ///   - Slug 为 null/空白：保留原 slug（不会被自动改写）；
-    ///   - SeoTitle / MetaDescription / OgImage 为 null：保留原值；传空字符串：清空。
+    /// Slug 为 null/空白：保留原 slug（不会被自动改写）。
     /// </summary>
     public record UpdatePostRequest(
         string Title,
@@ -89,10 +80,7 @@ namespace Blog.Application.Services.Post
         List<Guid>? TagIds,
         List<Guid>? CollectionIds,
         int Version,
-        string? Slug = null,
-        string? SeoTitle = null,
-        string? MetaDescription = null,
-        string? OgImage = null
+        string? Slug = null
     );
 
     public record ArchiveItemDto(Guid Id, string Title, string Slug, DateTimeOffset PublishedAt);

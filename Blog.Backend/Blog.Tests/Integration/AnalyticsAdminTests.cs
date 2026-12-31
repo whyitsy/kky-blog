@@ -718,7 +718,7 @@ public sealed class AnalyticsAdminTests
         Assert.Equal(3, page2.Total);
         var last = Assert.Single(page2.Items);
         Assert.Equal(e1.EventId, last.EventId);
-        Assert.Equal("198.51.100.20", last.IpAddress); // AdminOnly 明细返回原始 IP（按裁定长期保留）
+        Assert.Equal("198.51.100.20", last.IpAddress); // AdminOnly 明细返回原始 IP（与事件同周期保留）
         Assert.Equal("search", last.SourceType);
         Assert.Equal("google", last.SourceDetail);
         Assert.Equal("mobile", last.DeviceType);

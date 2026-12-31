@@ -9,7 +9,6 @@ import DataTable from '@/components/admin/analytics/DataTable.vue'
 import AnalyticsMetaLine from '@/components/admin/analytics/AnalyticsMetaLine.vue'
 import RankBarChart from '@/components/admin/charts/RankBarChart.vue'
 import {
-  RATE_SAMPLE_THRESHOLD,
   displayRate,
   formatDateTimeInZone,
   formatNumber,
@@ -41,7 +40,7 @@ const timezone = computed(() => data.value?.timezone ?? 'Asia/Shanghai')
 
 const zeroResultRateCard = computed(() => {
   const s = data.value
-  if (!s || !hasData.value) return { value: '—', note: '埋点上线后开始积累', insufficient: false }
+  if (!s || !hasData.value) return { value: '—', note: '暂无数据', insufficient: false }
   if (s.totalSearches === 0) return { value: '—', note: '区间内没有站内搜索', insufficient: false }
   if (!sampleSufficient(s.totalSearches)) {
     return { value: '—', note: `样本不足（${formatNumber(s.totalSearches)} 次搜索）`, insufficient: true }
@@ -55,7 +54,7 @@ const zeroResultRateCard = computed(() => {
 
 const clickRateCard = computed(() => {
   const s = data.value
-  if (!s || !hasData.value) return { value: '—', note: '埋点上线后开始积累', insufficient: false }
+  if (!s || !hasData.value) return { value: '—', note: '暂无数据', insufficient: false }
   if (s.searchesWithResults === 0) {
     return { value: '—', note: '区间内没有有结果的搜索（分母为 0）', insufficient: false }
   }
@@ -144,28 +143,24 @@ const recentColumns = [
         :timezone="data.timezone"
         :data-since="data.dataSince"
         :updated-at="lastUpdated"
-        :extra="data.hasData ? '' : '区间内暂无事件数据（埋点上线后开始积累）'"
       />
 
       <div class="kpi-grid">
         <KpiCard
           label="站内搜索次数"
           :value="hasData ? formatNumber(data.totalSearches) : '—'"
-          :note="hasData ? '' : '埋点上线后开始积累'"
-          hint="search_submit 事件数（按 searchId 统计）；搜索词清洗后截断，不当作读者画像。"
+          :note="hasData ? '' : '暂无数据'"
           tone="brand"
         />
         <KpiCard
           label="有结果搜索"
           :value="hasData ? formatNumber(data.searchesWithResults) : '—'"
-          :note="hasData ? '' : '埋点上线后开始积累'"
-          hint="resultCount > 0 的 searchId 数；是搜索点击率的分母。"
+          :note="hasData ? '' : '暂无数据'"
         />
         <KpiCard
           label="零结果搜索"
           :value="hasData ? formatNumber(data.zeroResultSearches) : '—'"
-          :note="hasData ? '' : '埋点上线后开始积累'"
-          hint="resultCount = 0 的 search_submit 数；零结果率 = 零结果搜索 ÷ 搜索总数。"
+          :note="hasData ? '' : '暂无数据'"
           tone="warning"
         />
         <KpiCard
@@ -173,14 +168,12 @@ const recentColumns = [
           :value="zeroResultRateCard.value"
           :note="zeroResultRateCard.note"
           :insufficient="zeroResultRateCard.insufficient"
-          hint="零结果搜索 ÷ 搜索总数；样本不足 30 次搜索时不显示百分比。"
           tone="warning"
         />
         <KpiCard
           label="有点击搜索"
           :value="hasData ? formatNumber(data.searchesWithClick) : '—'"
-          :note="hasData ? '' : '埋点上线后开始积累'"
-          hint="出现 search_result_click 的 searchId 数（按 searchId 关联同一次搜索）。"
+          :note="hasData ? '' : '暂无数据'"
           tone="success"
         />
         <KpiCard
@@ -188,7 +181,6 @@ const recentColumns = [
           :value="clickRateCard.value"
           :note="clickRateCard.note"
           :insufficient="clickRateCard.insufficient"
-          hint="有点击搜索 ÷ 有结果的搜索；不是曝光 CTR（没有搜索曝光事件），无结果搜索不进分母；样本不足 30 次有结果搜索时不显示百分比。"
           tone="success"
         />
       </div>
@@ -196,12 +188,11 @@ const recentColumns = [
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="搜索词 Top"
-          hint="按 search_submit 的 query 聚合（服务端清洗并截断至 100 字符）；完整搜索词见表格。"
           :loading="loading"
           :error="error"
           :empty="!data.topQueries.length"
           empty-title="暂无搜索词"
-          empty-text="埋点上线后开始积累；没有搜索事件时不绘制空图。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -213,12 +204,11 @@ const recentColumns = [
 
         <ChartPanel
           title="零结果搜索词"
-          hint="resultCount = 0 的搜索词，用于发现内容缺口；按次数排序。"
           :loading="loading"
           :error="error"
           :empty="!data.zeroResultQueries.length"
           empty-title="没有零结果搜索"
-          empty-text="当前区间内每次搜索都有结果。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           :default-view="'table'"
           table-available
@@ -253,15 +243,12 @@ const recentColumns = [
         <div class="panel-head">
           <div>
             <h2 id="recent-search-title" class="panel-title">最近搜索</h2>
-            <p class="panel-hint">
-              最近 {{ data.recentSearches.length }} 条搜索记录（时间按站点时区 {{ data.timezone }}）；搜索词已清洗/截断，仅用于改进站内搜索，不用于读者画像。
-            </p>
           </div>
         </div>
         <DataTable
           :columns="recentColumns"
           :rows="recentRows"
-          :empty-text="data.hasData ? '所选区间没有站内搜索记录' : '埋点上线后开始积累'"
+          empty-text="所选区间暂无搜索记录"
           max-height="360px"
         >
           <template #cell-path="{ row }">
@@ -270,10 +257,6 @@ const recentColumns = [
         </DataTable>
       </section>
 
-      <p class="analytics-note">
-        说明：搜索点击率按 searchId 关联同一次搜索计算，分母是 resultCount &gt; 0 的搜索（不是曝光量）；比率类指标样本不足
-        {{ RATE_SAMPLE_THRESHOLD }} 时显示「样本不足」。零结果率与点击率的分子分母都来自 search_submit / search_result_click 事件。
-      </p>
     </template>
   </div>
 </template>
@@ -343,12 +326,6 @@ const recentColumns = [
   font-weight: 700;
   color: var(--text-strong);
 }
-.panel-hint {
-  margin: var(--space-1) 0 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
 .zero-query {
   color: var(--status-warning);
   font-weight: 600;
@@ -379,11 +356,5 @@ const recentColumns = [
   height: 260px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-}
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
 }
 </style>

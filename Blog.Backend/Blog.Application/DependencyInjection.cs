@@ -5,6 +5,7 @@ using Blog.Application.Services.Category;
 using Blog.Application.Services.Collection;
 using Blog.Application.Services.Dashboard;
 using Blog.Application.Services.Post;
+using Blog.Application.Services.Ops;
 using Blog.Application.Services.Seo;
 using Blog.Application.Services.Site;
 using Blog.Application.Services.Tag;
@@ -33,6 +34,7 @@ namespace Blog.Application
             services.AddScoped<IAnalyticsAdminService, AnalyticsAdminService>();
             services.AddScoped<IDashboardService, DashboardService>();
             services.AddScoped<AnalyticsRetentionService>();
+            services.AddScoped<OpsRetentionService>();
 
             return services;
         }

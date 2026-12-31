@@ -58,34 +58,33 @@ const sourcePv = computed(() => {
 const botCard = computed(() => {
   const bots = traffic.value?.bots
   const total = (bots?.botPageViews ?? 0) + (bots?.humanPageViews ?? 0)
-  if (!traffic.value || !hasData.value) return { value: '—', note: '埋点上线后开始积累' }
+  if (!traffic.value || !hasData.value) return { value: '—', note: '暂无数据' }
   if (total === 0) return { value: '—', note: '区间内暂无页面浏览' }
   if (!sampleSufficient(total)) {
-    return { value: '—', note: `样本不足（${formatNumber(total)} 次 page_view）` }
+    return { value: '—', note: `样本不足（${formatNumber(total)} 次页面浏览）` }
   }
   return { value: formatPercent(bots?.botRatio ?? null), note: `机器人 ${formatNumber(bots?.botPageViews ?? 0)} / 人类 ${formatNumber(bots?.humanPageViews ?? 0)}` }
 })
 
 const kpiCards = computed(() => {
-  const make = (key: string, label: string, hint: string, tone: 'default' | 'brand' = 'default') => {
-    if (!traffic.value) return { key, label, hint, tone, value: '—', note: '' }
-    if (!hasData.value) return { key, label, hint, tone, value: '—', note: '埋点上线后开始积累' }
+  const make = (key: string, label: string, tone: 'default' | 'brand' = 'default') => {
+    if (!traffic.value) return { key, label, tone, value: '—', note: '' }
+    if (!hasData.value) return { key, label, tone, value: '—', note: '暂无数据' }
     return {
       key,
       label,
-      hint,
       tone,
       value: formatNumber(sourcePv.value.get(key) ?? 0),
       note: '',
     }
   }
   return [
-    make('search', '搜索引擎 PV', '来源分类为 search 的非机器人 page_view；具体搜索引擎见下方明细。', 'brand'),
-    make('direct', '直接访问 PV', '无 referrer 或无法归类来源的非机器人 page_view（不隐藏「直接访问」）。'),
-    make('social', '社交平台 PV', '来源分类为 social 的非机器人 page_view。'),
-    make('referral', '外部链接 PV', '来源分类为 referral 的非机器人 page_view；外链域名 Top 见下方。'),
-    make('internal', '站内跳转 PV', '来源分类为 internal 的非机器人 page_view。'),
-    make('campaign', '活动（UTM）PV', '带有效 utm_* 参数的 page_view（优先归为 campaign）。'),
+    make('search', '搜索引擎 PV', 'brand'),
+    make('direct', '直接访问 PV'),
+    make('social', '社交平台 PV'),
+    make('referral', '外部链接 PV'),
+    make('internal', '站内跳转 PV'),
+    make('campaign', '活动（UTM）PV'),
   ]
 })
 
@@ -169,7 +168,7 @@ const botRows = computed(() => {
 })
 const botColumns = [
   { key: 'kind', label: '类型' },
-  { key: 'pv', label: 'page_view', align: 'right' as const },
+  { key: 'pv', label: '页面浏览', align: 'right' as const },
   { key: 'ratio', label: '占比', align: 'right' as const },
 ]
 const botsTotal = computed(
@@ -229,7 +228,6 @@ const granularityLabel = computed(() =>
         :timezone="traffic.timezone"
         :data-since="traffic.dataSince"
         :updated-at="lastUpdated"
-        :extra="traffic.hasData ? '' : '区间内暂无事件数据（埋点上线后开始积累）'"
       />
 
       <div class="kpi-grid">
@@ -238,15 +236,13 @@ const granularityLabel = computed(() =>
           :key="card.key"
           :label="card.label"
           :value="card.value"
-          :hint="card.hint"
           :tone="card.tone"
           :note="card.note"
         />
         <KpiCard
-          label="机器人访问占比（page_view）"
+          label="机器人访问占比"
           :value="botCard.value"
           :note="botCard.note"
-          hint="机器人按 UA 与客户端特征由服务端判定；机器人事件保留但不进入 PV/UV/会话/有效阅读等用户指标。占比按 page_view 计算。"
           tone="warning"
         />
       </div>
@@ -254,12 +250,11 @@ const granularityLabel = computed(() =>
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="来源构成"
-          hint="来源按 referrer / UTM 归类为直接/站内/搜索引擎/社交/外链/活动；只统计非机器人 page_view；Top 5 + 其他。"
           :loading="loading"
           :error="error"
           :empty="!traffic.sources.length"
           empty-title="暂无来源数据"
-          empty-text="埋点上线后开始积累；不把缺失来源伪造成「直接访问」。"
+          empty-text="暂无数据"
           :has-data="Boolean(traffic)"
           @retry="reload"
         >
@@ -270,17 +265,16 @@ const granularityLabel = computed(() =>
         </ChartPanel>
 
         <ChartPanel
-          title="人机访问占比（page_view）"
-          hint="机器人事件保留但不进入用户指标；占比按 page_view 计算；样本 <30 时 KPI 卡不显示百分比，表格仍给出绝对数。"
+          title="人机访问占比"
           :loading="loading"
           :error="error"
           :empty="botsTotal === 0"
           empty-title="暂无页面浏览"
-          empty-text="区间内没有可统计的 page_view 事件。"
+          empty-text="所选区间暂无数据"
           :has-data="Boolean(traffic)"
           @retry="reload"
         >
-          <ShareChart :items="botItems" unit="次 page_view" :max-slices="2" />
+          <ShareChart :items="botItems" unit="次页面浏览" :max-slices="2" />
           <template #table>
             <DataTable :columns="botColumns" :rows="botRows" />
           </template>
@@ -288,13 +282,12 @@ const granularityLabel = computed(() =>
       </div>
 
       <ChartPanel
-        title="PV / UV 趋势（同区间总览聚合）"
-        :hint="`按${granularityLabel}汇总；PV=非机器人 page_view，UV=区间内去重访客；图表只画 PV/UV 两条线，会话见表格，避免双 Y 轴。`"
+        title="PV / UV 趋势"
         :loading="overviewLoading"
         :error="overviewError"
         :empty="trendEmpty"
         empty-title="暂无趋势数据"
-        empty-text="埋点上线后开始积累；不绘制伪造的 0 线。"
+        empty-text="暂无数据"
         :has-data="Boolean(overview)"
         @retry="reloadOverview"
       >
@@ -310,12 +303,11 @@ const granularityLabel = computed(() =>
       <div class="analytics-grid three-cols">
         <ChartPanel
           title="搜索引擎 Top"
-          hint="来源分类为 search 的 page_view，按 SourceDetail 平台名聚合（如 google/bing/baidu）；非机器人。"
           :loading="loading"
           :error="error"
           :empty="!searchEngineItems.length"
           empty-title="暂无搜索引擎来源"
-          empty-text="没有已归类的搜索引擎访问；不伪造平台名称。"
+          empty-text="暂无数据"
           :has-data="Boolean(traffic)"
           @retry="reload"
         >
@@ -327,12 +319,11 @@ const granularityLabel = computed(() =>
 
         <ChartPanel
           title="社交平台 Top"
-          hint="来源分类为 social 的 page_view，按平台名聚合；非机器人。"
           :loading="loading"
           :error="error"
           :empty="!socialItems.length"
           empty-title="暂无社交来源"
-          empty-text="没有已归类的社交平台访问。"
+          empty-text="暂无数据"
           :has-data="Boolean(traffic)"
           @retry="reload"
         >
@@ -344,12 +335,11 @@ const granularityLabel = computed(() =>
 
         <ChartPanel
           title="外链域名 Top"
-          hint="来源分类为 referral 的 page_view，按 referrer host 聚合；非机器人。"
           :loading="loading"
           :error="error"
           :empty="!referrerItems.length"
           empty-title="暂无外链来源"
-          empty-text="没有已归类的站外链接访问。"
+          empty-text="暂无数据"
           :has-data="Boolean(traffic)"
           @retry="reload"
         >
@@ -364,21 +354,14 @@ const granularityLabel = computed(() =>
         <div class="panel-head">
           <div>
             <h2 id="utm-title" class="panel-title">UTM 活动</h2>
-            <p class="panel-hint">
-              utm_source / utm_medium / utm_campaign 由服务端从进入页的 utm_* 参数归类；带任一有效 UTM 的访问优先归为活动。
-            </p>
           </div>
         </div>
         <DataTable
           :columns="campaignColumns"
           :rows="campaignRows"
-          :empty-text="traffic.hasData ? '所选区间没有 UTM 活动流量' : '埋点上线后开始积累'"
+          empty-text="所选区间暂无数据"
         />
       </section>
-
-      <p class="analytics-note">
-        说明：来源归类与机器人判定全部由服务端完成；本页只展示非机器人用户指标，机器人仅在「人机访问占比」中单独体现。
-      </p>
     </template>
   </div>
 </template>
@@ -451,12 +434,6 @@ const granularityLabel = computed(() =>
   font-weight: 700;
   color: var(--text-strong);
 }
-.panel-hint {
-  margin: var(--space-1) 0 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
 .chart-note {
   font: var(--text-caption);
   color: var(--text-subtle);
@@ -488,11 +465,5 @@ const granularityLabel = computed(() =>
   height: 260px;
   border-radius: var(--radius-lg);
   background: var(--bg-raised);
-}
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
 }
 </style>

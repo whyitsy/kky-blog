@@ -16,7 +16,7 @@ namespace Blog.Tests.Integration;
 ///   - 唯一索引是过滤索引（<c>"IsDeleted" = false</c>），软删行不占用 slug；
 ///   - 活跃行重复 slug 被数据库拒绝；NULL 被拒绝。
 ///
-/// 这正好对应裁定 A10「回填后直接收紧 NOT NULL/唯一约束」在自动迁移时对存量库的安全性。
+/// 覆盖回填后直接收紧 NOT NULL/唯一约束的自动迁移对存量库的安全性。
 /// 使用独立临时库，不影响其他测试或开发库，结束后删除。
 /// </summary>
 [Collection(BlogApiCollection.Name)]

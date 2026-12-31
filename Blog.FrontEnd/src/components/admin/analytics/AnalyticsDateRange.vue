@@ -147,7 +147,7 @@ const updatedText = computed(() => {
     <div v-if="timezone || dataSince || updatedText" class="bar-meta">
       <span v-if="timezone">时区 {{ timezone }}</span>
       <span v-if="dataSince">数据起始日 {{ dataSince }}</span>
-      <span v-else>暂无埋点数据</span>
+      <span v-else>暂无数据</span>
       <span v-if="updatedText">最近更新 {{ updatedText }}</span>
     </div>
   </div>

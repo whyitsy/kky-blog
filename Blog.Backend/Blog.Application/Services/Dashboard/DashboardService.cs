@@ -14,7 +14,7 @@ namespace Blog.Application.Services.Dashboard
     ///
     /// <para><b>口径边界</b>：这里的「历史累计浏览」只读 <c>Posts.ViewCount</c>（旧口径），
     /// 与新埋点的 PV/有效阅读/读完完全分开，不混算；SEO 只读站内字段与公开 sitemap 规则，
-    /// 不接 Search Console/Bing/百度；运维占位只读匿名事件表与现有账号表，不伪造 4xx/登录失败。</para>
+    /// 不接 Search Console/Bing/百度；运维与安全只读匿名事件表、现有账号表与 Phase 3 四类独立数据源，不伪造数据。</para>
     /// </summary>
     public sealed class DashboardService : IDashboardService
     {
@@ -29,12 +29,11 @@ namespace Blog.Application.Services.Dashboard
         public const int MonthlyBuckets = 24;
 
         private const int StaticSitemapPageCount = 6;
-        private const string Phase3 = "Phase 3";
-
         internal const string HistoricalViewsNote =
             "历史累计浏览为旧口径：来自 Posts.ViewCount（仅已发布文章），与新埋点 PV/文章打开/有效阅读口径独立，不能相加或互相换算。";
 
         private readonly IDashboardQueryRepository _query;
+        private readonly IOpsQueryRepository _opsQuery;
         private readonly IAnalyticsQueryRepository _analyticsQuery;
         private readonly IPostQueryRepository _postQuery;
         private readonly ICategoryQueryRepository _categoryQuery;
@@ -48,6 +47,7 @@ namespace Blog.Application.Services.Dashboard
 
         public DashboardService(
             IDashboardQueryRepository query,
+            IOpsQueryRepository opsQuery,
             IAnalyticsQueryRepository analyticsQuery,
             IPostQueryRepository postQuery,
             ICategoryQueryRepository categoryQuery,
@@ -60,6 +60,7 @@ namespace Blog.Application.Services.Dashboard
             TimeProvider timeProvider)
         {
             _query = query;
+            _opsQuery = opsQuery;
             _analyticsQuery = analyticsQuery;
             _postQuery = postQuery;
             _categoryQuery = categoryQuery;
@@ -292,13 +293,7 @@ namespace Blog.Application.Services.Dashboard
             var postAudit = new SeoPostAuditDto(
                 data.Posts.PublishedCount,
                 data.Posts.FallbackSlugCount,
-                data.Posts.FallbackSlug.Select(ToIssue).ToList(),
-                data.Posts.MissingSeoTitleCount,
-                data.Posts.MissingSeoTitle.Select(ToIssue).ToList(),
-                data.Posts.MissingMetaDescriptionCount,
-                data.Posts.MissingMetaDescription.Select(ToIssue).ToList(),
-                data.Posts.MissingOgImageCount,
-                data.Posts.MissingOgImage.Select(ToIssue).ToList());
+                data.Posts.FallbackSlug.Select(ToIssue).ToList());
 
             var slugAudit = new SeoSlugAuditDto(
                 data.Taxonomies.CategoryCount,
@@ -337,17 +332,16 @@ namespace Blog.Application.Services.Dashboard
             var site = new SeoSiteSettingsDto(
                 config.SiteName,
                 !string.IsNullOrWhiteSpace(config.SiteDescription),
-                !string.IsNullOrWhiteSpace(config.SiteDefaultOgImage),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationGoogle),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationBing),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationBaidu));
+                !string.IsNullOrWhiteSpace(config.SiteDefaultOgImage));
 
             var prefix = baseUrl ?? string.Empty;
             var links = new SeoLinksDto(
                 baseUrl,
                 $"{prefix}/sitemap.xml",
-                $"{prefix}/robots.txt",
-                $"{prefix}/rss.xml");
+                $"{prefix}/robots.txt");
+
+            var seoRouteEvents = await _opsQuery.GetSeoRouteEventsAsync(
+                null, null, _options.SeoRouteEventsRetentionDays, 50, ct);
 
             return new DashboardSeoDto(
                 _timeProvider.GetUtcNow(),
@@ -356,6 +350,7 @@ namespace Blog.Application.Services.Dashboard
                 postAudit,
                 slugAudit,
                 sitemap,
+                seoRouteEvents,
                 ListLimit);
         }
 
@@ -372,12 +367,8 @@ namespace Blog.Application.Services.Dashboard
         {
             var range = ParseRange(from, to);
 
-            return await _cache.GetOrCreateAsync(
-                CacheKeys.AnalyticsOps(range.From, range.To, range.Timezone),
-                token => BuildOpsAsync(range, token),
-                CacheTtl,
-                cacheNull: false,
-                cancellationToken) ?? throw new InvalidOperationException("ops 聚合结果为空");
+            // 不缓存：安全事件包含保留期内的完整 IP（仅 AdminOnly 可查，按设计不进入缓存/导出/应用日志）。
+            return await BuildOpsAsync(range, cancellationToken);
         }
 
         private async Task<DashboardOpsDto> BuildOpsAsync(AnalyticsDateRange range, CancellationToken ct)
@@ -413,6 +404,13 @@ namespace Blog.Application.Services.Dashboard
                 data.LinkedAuthorCount,
                 Math.Max(0, data.AuthorCount - data.LinkedAuthorCount));
 
+            var requestMetrics = await _opsQuery.GetRequestMetricsAsync(
+                range.FromUtc, range.ToUtc, range.Timezone, _options.RequestMetricsRetentionDays, ct);
+            var securityEvents = await _opsQuery.GetSecurityEventsAsync(
+                range.FromUtc, range.ToUtc, _options.SecurityEventsRetentionDays, ct);
+            var auditLogs = await _opsQuery.GetAuditLogsAsync(
+                range.FromUtc, range.ToUtc, _options.AuditLogRetentionDays, 20, ct);
+
             return new DashboardOpsDto(
                 range.ToDto(),
                 range.Timezone,
@@ -423,7 +421,9 @@ namespace Blog.Application.Services.Dashboard
                 accounts,
                 data.ExternalLogins,
                 authorLinks,
-                new OpsNotAvailableDto(false, false, false, false, Phase3));
+                requestMetrics,
+                securityEvents,
+                auditLogs);
         }
     }
 }

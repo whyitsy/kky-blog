@@ -71,43 +71,36 @@ const primaryKpis = computed(() => {
       key: 'published',
       label: '已发布文章',
       value: formatNumber(s.publishedCount),
-      hint: 'Posts.PublishedAt 非空的文章数（不含软删）。',
     },
     {
       key: 'drafts',
       label: '草稿',
       value: formatNumber(s.draftCount),
-      hint: '尚未发布的文章数（PublishedAt 为空）。',
     },
     {
       key: 'words',
       label: '总字数（已发布）',
       value: formatNumber(s.totalWordCount),
-      hint: '已发布文章正文的字数汇总；不含草稿。',
     },
     {
       key: 'avg',
       label: '均字数（已发布）',
       value: formatNumber(s.averageWordCount),
-      hint: '总字数 ÷ 已发布篇数；无已发布文章时为 0。',
     },
     {
       key: 'views',
-      label: '历史累计浏览（旧口径）',
+      label: '历史累计浏览',
       value: formatNumber(s.historicalViewTotal),
-      hint: 'Posts.ViewCount 汇总（仅已发布文章）。旧口径，含刷新/爬虫等全部历史累计，不能与新埋点 PV/阅读相加。',
     },
     {
       key: 'days',
       label: '建站天数',
       value: formatNumber(s.siteDays),
-      hint: '按站点配置的建站日期计算（与公开站点统计同源）。',
     },
     {
       key: 'rangePublished',
       label: '所选区间发布',
       value: formatNumber(s.publishedInRange),
-      hint: '按 PublishedAt 落在所选时间区间内的已发布文章数。',
     },
   ]
 })
@@ -220,7 +213,7 @@ const collectionColumns = [
   { key: 'lastPostAt', label: '最后文章时间' },
 ]
 
-/* ---- Top 文章（旧口径） ---- */
+/* ---- Top 文章 ---- */
 const topItems = computed(() =>
   (data.value?.topPosts ?? []).map((p) => ({ name: p.title, value: p.historicalViewCount })),
 )
@@ -241,7 +234,7 @@ const topColumns = [
   { key: 'title', label: '文章' },
   { key: 'categoryName', label: '分类' },
   { key: 'tags', label: '标签' },
-  { key: 'historicalViewCount', label: '历史累计浏览（旧口径）', align: 'right' as const },
+  { key: 'historicalViewCount', label: '历史累计浏览', align: 'right' as const },
   { key: 'wordCount', label: '字数', align: 'right' as const },
   { key: 'publishedAt', label: '发布时间' },
 ]
@@ -280,7 +273,7 @@ const staleColumns = [
   { key: 'categoryName', label: '分类' },
   { key: 'lastActivityAt', label: '最后活动时间' },
   { key: 'daysSinceUpdate', label: '距今（天）', align: 'right' as const },
-  { key: 'historicalViewCount', label: '历史累计浏览（旧口径）', align: 'right' as const },
+  { key: 'historicalViewCount', label: '历史累计浏览', align: 'right' as const },
 ]
 
 const draftRows = computed(
@@ -320,7 +313,6 @@ const authorColumns = [
   { key: 'lastPublishedAt', label: '最近发布' },
 ]
 
-const listLimit = computed(() => data.value?.listLimit ?? 50)
 </script>
 
 <template>
@@ -348,7 +340,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
         :timezone="data.timezone"
         :show-data-since="false"
         :updated-at="lastUpdated"
-        extra="内容数据来自现有业务表（不依赖埋点）；历史累计浏览为旧口径"
       />
 
       <div class="kpi-grid">
@@ -357,7 +348,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
           :key="card.key"
           :label="card.label"
           :value="card.value"
-          :hint="card.hint"
           :tone="card.key === 'views' ? 'warning' : 'default'"
         />
       </div>
@@ -366,7 +356,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
         <div class="panel-head">
           <div>
             <h2 id="content-objects-title" class="panel-title">内容对象数量</h2>
-            <p class="panel-hint">来自现有业务表；作者（署名）与登录账号分开统计。</p>
           </div>
         </div>
         <div class="object-grid">
@@ -380,12 +369,11 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
       <div class="analytics-grid two-cols">
         <ChartPanel
           title="发布节奏（按月）"
-          hint="按 PublishedAt 当前状态统计所选区间结束月及往前 24 个自然月的已发布文章数；空月为 0；不保留历史下线记录。"
           :loading="loading"
           :error="error"
           :empty="monthlyEmpty"
           empty-title="近 24 个月暂无发布"
-          empty-text="当前没有落在近 24 个月窗口内的已发布文章；月柱不会用假数据填充。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -397,12 +385,11 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
 
         <ChartPanel
           title="累计发布（近 24 个月窗口内）"
-          hint="与发布节奏分图展示，避免双 Y 轴；仅累计窗口内的发布数，不等于站点历史总发布数。"
           :loading="loading"
           :error="error"
           :empty="monthlyEmpty"
           empty-title="近 24 个月暂无发布"
-          empty-text="没有可累计的发布记录。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -420,12 +407,11 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
       <div class="analytics-grid three-cols">
         <ChartPanel
           title="分类分布（已发布文章）"
-          hint="按当前分类归属统计已发布文章数，Top 10 + 其他；草稿不计入。"
           :loading="loading"
           :error="error"
           :empty="!data.categories.length"
           empty-title="还没有分类"
-          empty-text="在分类管理中创建后，这里会展示文章分布。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -437,12 +423,11 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
 
         <ChartPanel
           title="标签分布（已发布文章）"
-          hint="按当前标签关联统计已发布文章数，Top 10 + 其他；未使用标签单独列在下方。"
           :loading="loading"
           :error="error"
           :empty="!data.tags.length"
           empty-title="还没有标签"
-          empty-text="在标签管理中创建后，这里会展示使用分布。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -460,12 +445,11 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
 
         <ChartPanel
           title="专栏分布（已发布文章）"
-          hint="按专栏关联统计已发布文章数（一篇文章可属于多个专栏）。现有模型没有「完更」字段，不伪造完更状态。"
           :loading="loading"
           :error="error"
           :empty="!data.collections.length"
           empty-title="还没有专栏"
-          empty-text="在专栏管理中创建后，这里会展示文章分布。"
+          empty-text="暂无数据"
           :has-data="Boolean(data)"
           @retry="reload"
         >
@@ -483,13 +467,12 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
       </div>
 
       <ChartPanel
-        title="Top 文章（历史累计浏览 · 旧口径）"
-        hint="按 Posts.ViewCount 降序（旧口径，包含刷新/爬虫等全部历史累计）；不是新埋点的有效阅读排行，两者不可相加。"
+        title="Top 文章（历史累计浏览）"
         :loading="loading"
         :error="error"
         :empty="topEmpty"
         empty-title="暂无已发布文章"
-        empty-text="发布文章后，这里会按历史累计浏览展示 Top 10。"
+        empty-text="暂无数据"
         :has-data="Boolean(data)"
         @retry="reload"
       >
@@ -510,12 +493,9 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
         <div class="panel-head">
           <div>
             <h2 id="zero-view-title" class="panel-title">
-              零浏览文章（旧口径）
+              零浏览文章
               <span class="badge badge-pill badge-warning">{{ formatNumber(data.zeroViewCount) }} 篇</span>
             </h2>
-            <p class="panel-hint">
-              Posts.ViewCount = 0 的已发布文章；旧口径。最多展示前 {{ listLimit }} 条，按发布时间倒序。
-            </p>
           </div>
         </div>
         <DataTable
@@ -542,10 +522,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
               陈旧内容
               <span class="badge badge-pill badge-warning">{{ formatNumber(data.staleCount) }} 篇</span>
             </h2>
-            <p class="panel-hint">
-              已发布且最后活动（UpdatedAt ?? PublishedAt）早于 {{ data.staleMonths }} 个月；只做提示，不自动下线。
-              最多展示前 {{ listLimit }} 条。
-            </p>
           </div>
           <label class="inline-field">
             <span class="date-label">陈旧阈值</span>
@@ -578,9 +554,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
               草稿年龄
               <span class="badge badge-pill badge-info">{{ formatNumber(data.stock.draftCount) }} 篇</span>
             </h2>
-            <p class="panel-hint">
-              未发布文章按 (UpdatedAt ?? CreatedAt) 距今天的自然日计算草稿天数；最多展示最久的 {{ listLimit }} 篇。
-            </p>
           </div>
         </div>
         <DataTable
@@ -608,7 +581,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
                 未使用标签
                 <span class="badge badge-pill badge-warning">{{ formatNumber(data.unusedTags.length) }} 个</span>
               </h2>
-              <p class="panel-hint">未被任何已发布文章使用的标签（仅草稿使用也算未使用）。</p>
             </div>
           </div>
           <div v-if="data.unusedTags.length" class="chip-list">
@@ -623,7 +595,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
           <div class="panel-head">
             <div>
               <h2 id="authors-title" class="panel-title">作者贡献</h2>
-              <p class="panel-hint">按署名作者统计；作者与登录账号是两个对象，已发布字数不含草稿。</p>
             </div>
           </div>
           <DataTable :columns="authorColumns" :rows="authorRows" empty-text="还没有作者" max-height="320px" />
@@ -634,9 +605,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
         <div class="panel-head">
           <div>
             <h2 id="collections-table-title" class="panel-title">专栏明细</h2>
-            <p class="panel-hint">
-              现有数据模型没有「完更」字段；本表只展示公开状态、已发布/草稿文章数与最后文章时间，不伪造完更状态。
-            </p>
           </div>
         </div>
         <DataTable
@@ -653,7 +621,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
         </DataTable>
       </section>
 
-      <p class="analytics-note">{{ data.historicalViewsNote }}</p>
     </template>
   </div>
 </template>
@@ -763,13 +730,6 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
   color: var(--text-strong);
 }
 
-.panel-hint {
-  margin: var(--space-1) 0 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
-
 .panel {
   transition: none;
   min-width: 0;
@@ -839,10 +799,4 @@ const listLimit = computed(() => data.value?.listLimit ?? 50)
   background: var(--bg-raised);
 }
 
-.analytics-note {
-  margin: 0;
-  font: var(--text-caption);
-  color: var(--text-subtle);
-  line-height: 1.7;
-}
 </style>

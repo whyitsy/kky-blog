@@ -23,9 +23,6 @@ const SITE = {
   siteName: '测试站点',
   siteDescription: '站点描述',
   siteDefaultOgImage: '/api/files/default-og.png',
-  siteVerificationGoogle: 'g-token',
-  siteVerificationBing: 'b-token',
-  siteVerificationBaidu: 'baidu-token',
   socialLinks: [
     { name: 'GitHub', url: 'https://github.com/example', isVisible: true },
     { name: '隐藏', url: 'https://hidden.example', isVisible: false },
@@ -40,9 +37,6 @@ const post = {
   content: '正文内容，带 **加粗** 与 `代码`。\n\n## 标题',
   summary: '',
   coverImage: '/api/files/cover.png',
-  seoTitle: null as string | null,
-  metaDescription: null as string | null,
-  ogImage: null as string | null,
   categoryId: 'c1',
   categoryName: '后端',
   categorySlug: 'backend',
@@ -79,7 +73,6 @@ test('首页：站点名/描述、canonical、WebSite+Person、无 SearchAction'
   assert.equal(seo.robots, ROBOTS_INDEX)
   assert.equal(seo.ogType, 'website')
   assert.equal(seo.ogImage, 'https://www.kkynet.site/api/files/default-og.png')
-  assert.equal(seo.rssUrl, 'https://www.kkynet.site/rss.xml')
   const types = seo.jsonLd.map((item) => item['@type'])
   assert.deepEqual(types, ['WebSite', 'Person'])
   const website = seo.jsonLd[0] as Record<string, unknown>
@@ -103,10 +96,9 @@ test('首页无站点描述时回退站点名；无规范域名时不产出绝�
   assert.equal(seo.description, '只有名字')
   assert.equal(seo.canonical, undefined)
   assert.equal(seo.ogImage, undefined)
-  assert.equal(seo.rssUrl, undefined)
 })
 
-test('文章：SeoTitle 优先、描述回退顺序、canonical、OG article', () => {
+test('文章：标题使用文章标题、描述回退顺序、canonical、OG article', () => {
   const seo = buildPageSeo({ kind: { kind: 'post', post }, site: SITE, baseUrl: BASE })
   assert.equal(seo.title, '原始标题 - 测试站点')
   assert.equal(seo.description, '正文内容，带 加粗 与 代码。 标题')
@@ -121,49 +113,39 @@ test('文章：SeoTitle 优先、描述回退顺序、canonical、OG article', (
   assert.deepEqual(seo.article?.tags, ['Vue'])
 
   const custom = buildPageSeo({
-    kind: {
-      kind: 'post',
-      post: { ...post, seoTitle: '自定义 SEO 标题', metaDescription: '自定义描述', summary: '摘要' },
-    },
+    kind: { kind: 'post', post: { ...post, title: '自定义文章标题', summary: '摘要优先于正文' } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(custom.title, '自定义 SEO 标题 - 测试站点')
-  assert.equal(custom.description, '自定义描述')
+  assert.equal(custom.title, '自定义文章标题 - 测试站点')
+  assert.equal(custom.description, '摘要优先于正文')
 
-  const withSummary = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, summary: '摘要优先于正文' } },
+  // 文章标题不使用 slug；标题为空时回退「文章」
+  const emptyTitle = buildPageSeo({
+    kind: { kind: 'post', post: { ...post, title: '', summary: '摘要' } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(withSummary.description, '摘要优先于正文')
+  assert.equal(emptyTitle.title, '文章 - 测试站点')
 })
 
-test('文章描述：显式字段不做静默截断；自动回退按 120 字截断', () => {
-  const longDescription = '长'.repeat(300)
+test('文章描述：摘要原样输出；自动回退按 120 字截断', () => {
+  const longSummary = '长'.repeat(300)
   const seo = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, metaDescription: longDescription } },
+    kind: { kind: 'post', post: { ...post, summary: longSummary } },
     site: SITE,
     baseUrl: BASE,
   })
-  assert.equal(seo.description, longDescription)
+  assert.equal(seo.description, longSummary)
 
   const longMarkdown = '正'.repeat(200)
   const fallback = resolvePostDescription({ content: longMarkdown })
   assert.equal([...fallback].length, AUTO_DESCRIPTION_MAX_CHARS + 1)
   assert.ok(fallback.endsWith('…'))
-  assert.equal(resolvePostDescription({ metaDescription: ' 显式 ', content: longMarkdown }), '显式')
   assert.equal(resolvePostDescription({ summary: ' 摘要 ', content: longMarkdown }), '摘要')
 })
 
-test('文章 OG 图回退：OgImage → 封面 → 站点默认', () => {
-  const withOg = buildPageSeo({
-    kind: { kind: 'post', post: { ...post, ogImage: '/api/files/og.png' } },
-    site: SITE,
-    baseUrl: BASE,
-  })
-  assert.equal(withOg.ogImage, 'https://www.kkynet.site/api/files/og.png')
-
+test('文章 OG 图回退：封面 → 站点默认', () => {
   const noCover = buildPageSeo({
     kind: { kind: 'post', post: { ...post, coverImage: '' } },
     site: SITE,
@@ -216,8 +198,6 @@ test('搜索页：noindex,follow、自 URL canonical、无描述/无 JSON-LD', (
   assert.equal(seo.ogDescription, undefined)
   assert.equal(seo.canonical, 'https://www.kkynet.site/posts?keyword=vue&page=2')
   assert.deepEqual(seo.jsonLd, [])
-  assert.equal(seo.rssUrl, undefined)
-  assert.equal(seo.verification?.google, 'g-token')
 })
 
 test('文章列表：index、分页自规范、CollectionPage + ItemList', () => {
@@ -259,7 +239,6 @@ test('分类/标签：有内容 index、空页 noindex,follow、CollectionPage/I
   assert.equal(empty.canonical, 'https://www.kkynet.site/categories/empty')
   const emptyTypes = empty.jsonLd.map((item) => item['@type'])
   assert.deepEqual(emptyTypes, ['CollectionPage', 'BreadcrumbList'])
-  assert.equal(empty.rssUrl, undefined)
 })
 
 test('标签墙/分类墙：空列表 noindex,follow', () => {
@@ -320,18 +299,15 @@ test('404/错误/私有页：noindex、无 canonical/JSON-LD', () => {
   assert.equal(notFound.robots, ROBOTS_NOINDEX)
   assert.equal(notFound.canonical, undefined)
   assert.deepEqual(notFound.jsonLd, [])
-  assert.equal(notFound.rssUrl, undefined)
 
   const error = buildPageSeo({ kind: { kind: 'error' }, site: SITE, baseUrl: BASE })
   assert.equal(error.robots, ROBOTS_PRIVATE)
-  assert.equal(error.verification, undefined)
 
   const priv = buildPageSeo({ kind: { kind: 'private', title: '登录' }, site: SITE, baseUrl: BASE })
   assert.equal(priv.title, '登录 - 测试站点')
   assert.equal(priv.robots, ROBOTS_PRIVATE)
   assert.equal(priv.canonical, undefined)
   assert.equal(priv.description, undefined)
-  assert.equal(priv.verification, undefined)
 })
 
 test('buildHeadEntries：输出唯一 title/meta/link/script，JSON-LD 已转义', () => {
@@ -345,12 +321,9 @@ test('buildHeadEntries：输出唯一 title/meta/link/script，JSON-LD 已转义
   assert.equal(metaByKey.get('og:url')?.content, seo.canonical)
   assert.equal(metaByKey.get('article:published_time')?.content, '2026-12-01T08:00:00+08:00')
   assert.equal(metaByKey.get('article:tag:0')?.content, 'Vue')
-  assert.equal(metaByKey.get('google-site-verification')?.content, 'g-token')
   assert.equal(metaByKey.get('keywords'), undefined)
   assert.equal(head.link.find((item) => item.rel === 'canonical')?.href, seo.canonical)
-  const rss = head.link.find((item) => item.rel === 'alternate')
-  assert.equal(rss?.href, 'https://www.kkynet.site/rss.xml')
-  assert.equal(rss?.type, 'application/rss+xml')
+  assert.equal(head.link.find((item) => item.rel === 'alternate'), undefined)
   assert.equal(head.script.length, 2)
   assert.ok(head.script.every((item) => item.type === 'application/ld+json'))
   assert.ok(head.script.every((item) => !item.innerHTML.includes('<')))

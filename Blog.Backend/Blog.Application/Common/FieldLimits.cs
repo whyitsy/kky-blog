@@ -42,15 +42,6 @@ namespace Blog.Application.Common
         /// <summary>Posts.Slug（varchar 200）</summary>
         public const int PostSlug = SlugMaxLength;
 
-        /// <summary>Posts.SeoTitle（varchar 200）</summary>
-        public const int PostSeoTitle = 200;
-
-        /// <summary>Posts.MetaDescription（varchar 300）</summary>
-        public const int PostMetaDescription = 300;
-
-        /// <summary>Posts.OgImage（varchar 500）。实际写入还受 MediaPath.MaxLength（200）约束</summary>
-        public const int PostOgImage = 500;
-
         // ---------------- Collection ----------------
         /// <summary>Collections.Title（varchar 200）</summary>
         public const int CollectionTitle = 200;
@@ -113,9 +104,6 @@ namespace Blog.Application.Common
 
         /// <summary>站点描述（SiteConfigs.Value，KV 无列宽；SEO 软上限 300 字符）</summary>
         public const int SiteDescription = 300;
-
-        /// <summary>站长验证码（Google/Bing/百度，KV 无列宽；上限 200 字符）</summary>
-        public const int SiteVerificationCode = 200;
 
         /// <summary>
         /// 长度校验：<c>null</c> / 空白视为「未填」直接放行，超限抛 4001。

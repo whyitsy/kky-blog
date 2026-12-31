@@ -9,7 +9,18 @@ import { useAuthStore } from '@/stores/auth'
 import { progressDone, progressFail, progressStart } from '@/utils/progress'
 import { ensureRouteData } from '@/ssr/routeData'
 import { isLegacyFilterQuery } from '@/ssr/routeKeys'
+import { firstAdminNavPath } from '@/utils/adminNavPreferences'
 import type { UserRole } from '@/types'
+
+/** 后台入口 `/admin` 的目标：当前侧栏顺序（localStorage）第一项；SSR/无存储时回退默认首项 */
+function resolveAdminHomePath(): string {
+  if (typeof window === 'undefined') return firstAdminNavPath(null)
+  try {
+    return firstAdminNavPath(window.localStorage)
+  } catch {
+    return firstAdminNavPath(null)
+  }
+}
 
 declare module 'vue-router' {
   interface RouteMeta {
@@ -180,8 +191,16 @@ export function createRoutes(): RouteRecordRaw[] {
       component: () => import('@/layouts/AdminLayout.vue'),
       meta: { requiresAuth: true, roles: ['Admin'] },
       children: [
+        // `/admin` 是入口路由：守卫按侧栏当前顺序跳转到排行第一的功能页。
+        // 这里的组件仅作极端兜底（正常不会渲染）。
         {
           path: '',
+          name: 'admin-home',
+          component: () => import('@/views/AdminPostListView.vue'),
+          meta: { title: '管理后台' },
+        },
+        {
+          path: 'posts',
           name: 'admin-posts',
           component: () => import('@/views/AdminPostListView.vue'),
           meta: { title: '文章管理' },
@@ -242,7 +261,6 @@ export function createRoutes(): RouteRecordRaw[] {
         },
         // 数据看板：7 个页签用子路由（可收藏、可后退）；每个页签懒加载，
         // ECharts 只由页签内的图表组件动态 import，不进公开站主包。
-        // `/admin` 默认页仍是文章管理（上面 path:'' 未改动）。
         {
           path: 'analytics',
           component: () => import('@/views/admin/analytics/AdminAnalyticsView.vue'),
@@ -361,7 +379,7 @@ export function createAppRouter(options: CreateAppRouterOptions): Router {
 
     // 仅未登录可访问（登录页）：已登录则送回各自首页
     if (to.meta.guestOnly && auth.isAuthenticated()) {
-      return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
+      return auth.isAdmin ? { path: resolveAdminHomePath() } : { name: 'my-posts' }
     }
 
     if (!to.meta.requiresAuth) return true
@@ -381,7 +399,13 @@ export function createAppRouter(options: CreateAppRouterOptions): Router {
     const allowed = to.meta.roles
     if (allowed && auth.role && !allowed.includes(auth.role)) {
       // 已登录但角色不足：回到自己的地盘，而不是报错页
-      return auth.isAdmin ? { name: 'admin-posts' } : { name: 'my-posts' }
+      return auth.isAdmin ? { path: resolveAdminHomePath() } : { name: 'my-posts' }
+    }
+
+    // 后台入口 `/admin`：登录与角色校验通过后，按当前侧栏排序跳到排行第一的功能页。
+    // 放在认证之后，未登录访问 /admin 时 returnUrl 仍保留 /admin，登录后再按当前排序落地。
+    if (to.name === 'admin-home') {
+      return { path: resolveAdminHomePath(), replace: true }
     }
 
     return true

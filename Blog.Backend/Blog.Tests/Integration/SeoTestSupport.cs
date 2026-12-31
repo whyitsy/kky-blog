@@ -9,9 +9,6 @@ public sealed record SeoPostDetail(
     Guid Id,
     string Title,
     string Slug,
-    string? SeoTitle,
-    string? MetaDescription,
-    string? OgImage,
     DateTimeOffset? PublishedAt,
     int ViewCount,
     int Version,
@@ -50,9 +47,6 @@ public sealed record SeoSiteConfig(
     string SiteName,
     string? SiteDescription,
     string? SiteDefaultOgImage,
-    string? SiteVerificationGoogle,
-    string? SiteVerificationBing,
-    string? SiteVerificationBaidu,
     DateTimeOffset? FoundingDate,
     Dictionary<string, int> Versions);
 
@@ -79,9 +73,6 @@ public static class SeoTestSupport
         string token,
         bool publish = true,
         string? slug = null,
-        string? seoTitle = null,
-        string? metaDescription = null,
-        string? ogImage = null,
         Guid? categoryId = null,
         List<Guid>? tagIds = null,
         string? title = null,
@@ -102,9 +93,6 @@ public static class SeoTestSupport
                 authorId = (Guid?)null,
                 publish,
                 slug,
-                seoTitle,
-                metaDescription,
-                ogImage,
             });
 
         Assert.True(status == HttpStatusCode.OK && code == Codes.Ok && data is not null,

@@ -210,7 +210,7 @@ try
     builder.Services.AddInfrastructure(builder.Configuration);
 
     // ---------------------------------------------------------------- 规范域名（SEO）
-    // 公开 SEO 端点（sitemap/robots/rss）与后续 SSR 使用的规范域名来自配置 Site:PublicBaseUrl，
+    // 公开 SEO 端点（sitemap/robots）与后续 SSR 使用的规范域名来自配置 Site:PublicBaseUrl，
     // 不存数据库、不硬编码生产域名：
     //   - 开发环境缺省 http://localhost:8080；
     //   - 非开发环境必须显式配置（Site__PublicBaseUrl），缺失/非法直接拒绝启动，
@@ -270,6 +270,10 @@ try
             };
     });
 
+    // 请求指标（Phase 3）：按小时桶聚合状态码/耗时；记录失败不影响请求。
+    // 放在异常处理外层，才能拿到业务异常被映射后的最终状态码（400/403/404 等）。
+    app.UseMiddleware<RequestMetricsMiddleware>();
+
     app.UseMiddleware<ExceptionHandlingMiddleware>();
 
     // ---------------------------------------------------------------- 路由阶段失败的兜底（问题 1）
@@ -319,6 +323,9 @@ try
     app.UseMiddleware<CurrentUserResolutionMiddleware>();
 
     app.UseAuthorization();
+
+    // 管理操作审计（Phase 3）：认证用户的成功写请求记录动作与目标；不记录请求体/query。
+    app.UseMiddleware<AuditLogMiddleware>();
 
     app.MapControllers();
     app.MapGet("/", () => Results.Ok(new { name = "Blog API", status = "running" }));

@@ -54,6 +54,18 @@ namespace Blog.Application.Interfaces
         /// <summary>保留清理任务运行间隔（分钟）</summary>
         public int RetentionIntervalMinutes { get; set; } = 360;
 
+        /// <summary>Phase 3 请求指标保留期（天）</summary>
+        public int RequestMetricsRetentionDays { get; set; } = 180;
+
+        /// <summary>Phase 3 安全事件保留期（天；原始 IP 随行删除）</summary>
+        public int SecurityEventsRetentionDays { get; set; } = 180;
+
+        /// <summary>Phase 3 SSR 路由事件保留期（天）</summary>
+        public int SeoRouteEventsRetentionDays { get; set; } = 90;
+
+        /// <summary>Phase 3 操作审计保留期（天）</summary>
+        public int AuditLogRetentionDays { get; set; } = 180;
+
         /// <summary>
         /// 是否运行文章打开次数的物化任务（A06/B12）：从已接受的 page_view 事件周期累加到 Posts.ViewCount。
         /// 集成测试默认关闭，避免后台任务与测试用例抢改数据；生产默认开启。
@@ -128,6 +140,10 @@ namespace Blog.Application.Interfaces
             RetentionDays = RetentionDays > 0 ? RetentionDays : 730;
             RetentionBatchSize = RetentionBatchSize > 0 ? RetentionBatchSize : 5000;
             RetentionIntervalMinutes = RetentionIntervalMinutes > 0 ? RetentionIntervalMinutes : 360;
+            RequestMetricsRetentionDays = RequestMetricsRetentionDays > 0 ? RequestMetricsRetentionDays : 180;
+            SecurityEventsRetentionDays = SecurityEventsRetentionDays > 0 ? SecurityEventsRetentionDays : 180;
+            SeoRouteEventsRetentionDays = SeoRouteEventsRetentionDays > 0 ? SeoRouteEventsRetentionDays : 90;
+            AuditLogRetentionDays = AuditLogRetentionDays > 0 ? AuditLogRetentionDays : 180;
             ViewCountMaterializerIntervalSeconds = ViewCountMaterializerIntervalSeconds > 0
                 ? ViewCountMaterializerIntervalSeconds : 60;
             ViewCountMaterializerBatchSize = ViewCountMaterializerBatchSize > 0

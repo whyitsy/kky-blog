@@ -3,11 +3,11 @@ namespace Blog.Application.Interfaces
     /// <summary>
     /// 站点级 SEO 配置（对应 appsettings 的 <c>Site</c> 节）。
     ///
-    /// <para><b>规范域名不存数据库</b>：它是部署属性（与外部链接、SSR、sitemap/RSS 共享同一值），
+    /// <para><b>规范域名不存数据库</b>：它是部署属性（与外部链接、SSR、sitemap 共享同一值），
     /// 生产由环境变量 <c>Site__PublicBaseUrl</c>（.env 的 <c>SITE_PUBLIC_BASE_URL</c>）注入；
     /// 代码里**不写死生产域名**。开发环境缺省 <c>http://localhost:8080</c>。</para>
     ///
-    /// <para>生产缺失/非法时启动即失败（见 Program.cs），绝不让 sitemap/RSS 生成 localhost 链接。</para>
+    /// <para>生产缺失/非法时启动即失败（见 Program.cs），绝不让 sitemap 生成 localhost 链接。</para>
     /// </summary>
     public sealed class SiteOptions
     {

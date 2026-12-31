@@ -147,9 +147,6 @@ export function resolveCurrentSeo(input: CurrentSeoInput): PageSeo {
     siteName: (config?.siteName || input.defaultSiteName || '').trim(),
     siteDescription: config?.siteDescription,
     siteDefaultOgImage: config?.siteDefaultOgImage,
-    siteVerificationGoogle: config?.siteVerificationGoogle,
-    siteVerificationBing: config?.siteVerificationBing,
-    siteVerificationBaidu: config?.siteVerificationBaidu,
     socialLinks: input.site.socialLinks,
   }
   return buildPageSeo({
