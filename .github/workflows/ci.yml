@@ -574,6 +574,10 @@ jobs:
           context: .
           file: deploy/webapi.Dockerfile
           push: true
+          # 关闭 BuildKit provenance：BuildKit >= 0.32 会额外推送 attestation 清单，
+          # 且可能先于镜像清单落库，GHCR 会间歇性拒绝（unknown: blob unknown to registry）。
+          # 本项目不消费 provenance，三个镜像构建统一关闭。
+          provenance: false
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             GIT_SHA=${{ github.sha }}
@@ -610,6 +614,7 @@ jobs:
           context: .
           file: deploy/nginx.Dockerfile
           push: true
+          provenance: false
           tags: ${{ steps.meta-nginx.outputs.tags }}
           labels: ${{ steps.meta-nginx.outputs.labels }}
           cache-from: type=gha,scope=nginx
@@ -636,6 +641,7 @@ jobs:
           context: .
           file: deploy/ssr.Dockerfile
           push: true
+          provenance: false
           build-args: |
             VERSION=${{ steps.version.outputs.version }}
             GIT_SHA=${{ github.sha }}
