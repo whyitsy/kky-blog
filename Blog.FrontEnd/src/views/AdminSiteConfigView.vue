@@ -6,7 +6,6 @@ import { uploadFile } from '@/api/files'
 import { ACCEPT_IMAGE } from '@/utils/media'
 import {
   SITE_DESCRIPTION_MAX_LENGTH,
-  SITE_VERIFICATION_MAX_LENGTH,
   isOwnedMediaPath,
   siteDescriptionHint,
 } from '@/utils/seo'
@@ -55,13 +54,10 @@ const basic = ref({
   foundingDate: '',
 })
 
-// ---------- SEO 与站点验证 ----------
+// ---------- SEO 配置 ----------
 const seo = ref({
   siteDescription: '',
   siteDefaultOgImage: '',
-  siteVerificationGoogle: '',
-  siteVerificationBing: '',
-  siteVerificationBaidu: '',
 })
 const savingSeo = ref(false)
 const uploadingSeoOg = ref(false)
@@ -81,9 +77,6 @@ async function loadConfig() {
   seo.value = {
     siteDescription: cfg.siteDescription ?? '',
     siteDefaultOgImage: cfg.siteDefaultOgImage ?? '',
-    siteVerificationGoogle: cfg.siteVerificationGoogle ?? '',
-    siteVerificationBing: cfg.siteVerificationBing ?? '',
-    siteVerificationBaidu: cfg.siteVerificationBaidu ?? '',
   }
 }
 
@@ -104,17 +97,6 @@ const seoOgImageError = computed(() => {
     ? ''
     : '默认 OG 图只允许使用本站上传的图片（地址须以 /api/files/ 开头）'
 })
-const verificationError = computed(() => {
-  const fields = [
-    seo.value.siteVerificationGoogle,
-    seo.value.siteVerificationBing,
-    seo.value.siteVerificationBaidu,
-  ]
-  return fields.some((value) => value.trim().length > SITE_VERIFICATION_MAX_LENGTH)
-    ? `站长验证码长度不能超过 ${SITE_VERIFICATION_MAX_LENGTH}`
-    : ''
-})
-
 /** 上传站点默认 OG 图（同封面/Logo：只允许上传，服务端 MediaPath 兜底） */
 async function onPickSeoOg(event: Event) {
   const input = event.target as HTMLInputElement
@@ -147,11 +129,6 @@ async function saveSeo() {
     errorMsg.value = seoOgImageError.value
     return
   }
-  if (verificationError.value) {
-    errorMsg.value = verificationError.value
-    return
-  }
-
   savingSeo.value = true
   errorMsg.value = ''
   seoMsg.value = ''
@@ -163,25 +140,10 @@ async function saveSeo() {
       seo.value.siteDescription.trim(),
       versionOf(SiteConfigKey.SiteDescription),
     )
-    await updateSiteConfig(
+    const latest = await updateSiteConfig(
       SiteConfigKey.SiteDefaultOgImage,
       seo.value.siteDefaultOgImage.trim(),
       versionOf(SiteConfigKey.SiteDefaultOgImage),
-    )
-    await updateSiteConfig(
-      SiteConfigKey.SiteVerificationGoogle,
-      seo.value.siteVerificationGoogle.trim(),
-      versionOf(SiteConfigKey.SiteVerificationGoogle),
-    )
-    await updateSiteConfig(
-      SiteConfigKey.SiteVerificationBing,
-      seo.value.siteVerificationBing.trim(),
-      versionOf(SiteConfigKey.SiteVerificationBing),
-    )
-    const latest = await updateSiteConfig(
-      SiteConfigKey.SiteVerificationBaidu,
-      seo.value.siteVerificationBaidu.trim(),
-      versionOf(SiteConfigKey.SiteVerificationBaidu),
     )
     versions.value = latest.versions ?? {}
     seoMsg.value = '已保存'
@@ -580,11 +542,11 @@ onMounted(load)
         </footer>
       </article>
 
-      <!-- SEO 与站点验证 -->
+      <!-- SEO 配置 -->
       <article class="panel panel-stack">
         <header class="panel-head">
-          <h2 class="panel-title">SEO 与站点验证</h2>
-          <span class="panel-hint">站点默认描述、默认分享图与站长平台验证码</span>
+          <h2 class="panel-title">SEO 配置</h2>
+          <span class="panel-hint">站点默认描述与默认分享图</span>
         </header>
 
         <p v-if="seoMsg" class="banner banner-success">{{ seoMsg }}</p>
@@ -647,43 +609,6 @@ onMounted(load)
             只允许本站上传的图片（地址须以 /api/files/ 开头）；建议 1200×630；不设置时使用内置默认分享图
           </span>
         </div>
-
-        <div class="form-grid-2">
-          <label class="field">
-            <span class="label">Google 站长验证码</span>
-            <input
-              v-model="seo.siteVerificationGoogle"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="google-site-verification 的 content 值"
-            />
-          </label>
-          <label class="field">
-            <span class="label">Bing 站长验证码</span>
-            <input
-              v-model="seo.siteVerificationBing"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="msvalidate.01 的 content 值"
-            />
-          </label>
-          <label class="field">
-            <span class="label">百度站长验证码</span>
-            <input
-              v-model="seo.siteVerificationBaidu"
-              class="input"
-              :maxlength="SITE_VERIFICATION_MAX_LENGTH"
-              autocomplete="off"
-              placeholder="baidu-site-verification 的 content 值"
-            />
-          </label>
-        </div>
-        <span v-if="verificationError" class="hint-error">{{ verificationError }}</span>
-        <p class="hint">
-          用于在 Google Search Console / Bing Webmaster Tools / 百度搜索资源平台验证站点归属，仅在对应平台添加站点时使用；只填 meta 标签的 content 值（不含 meta 标签本身），留空则不输出对应验证 meta。未使用对应站长平台时可全部留空，不影响 canonical / sitemap / RSS 等站内 SEO 能力。
-        </p>
 
         <footer class="panel-actions">
           <button

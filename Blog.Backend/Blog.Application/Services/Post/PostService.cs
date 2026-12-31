@@ -401,7 +401,7 @@ namespace Blog.Application.Services.Post
 
         private Task InvalidatePostCachesAsync(CancellationToken cancellationToken)
         {
-            // 文章变更影响所有列表/详情/归档、sitemap/RSS 与统计缓存
+            // 文章变更影响所有列表/详情/归档、sitemap 与统计缓存
             return Task.WhenAll(
                 _cache.RemoveByPrefixAsync(CacheKeys.PostsPrefix, cancellationToken),
                 _cache.RemoveByPrefixAsync(CacheKeys.SeoPrefix, cancellationToken),

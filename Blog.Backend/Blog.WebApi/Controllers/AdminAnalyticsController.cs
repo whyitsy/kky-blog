@@ -101,7 +101,7 @@ namespace Blog.WebApi.Controllers
 
         /// <summary>
         /// 站内 SEO 状态：已发布文章占位 slug 计数与列表、分类/标签/专栏 slug 检查、
-        /// 站点 SEO 配置是否齐全、sitemap 统计与 robots/rss 链接、SSR 404/301/410 路由事件。
+        /// 站点 SEO 配置是否齐全、sitemap 统计与 robots 链接、SSR 404/301/410 路由事件。
         /// 不接入 Search Console/Bing/百度自动数据（裁定 B14）。
         /// </summary>
         [HttpGet("seo")]

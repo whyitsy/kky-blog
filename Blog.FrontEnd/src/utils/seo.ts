@@ -13,8 +13,6 @@ export const META_DESCRIPTION_RECOMMENDED_MIN = 80
 export const META_DESCRIPTION_RECOMMENDED_MAX = 160
 /** 与后端 `FieldLimits.SiteDescription` 对齐 */
 export const SITE_DESCRIPTION_MAX_LENGTH = 300
-/** 与后端 `FieldLimits.SiteVerificationCode` 对齐 */
-export const SITE_VERIFICATION_MAX_LENGTH = 200
 /** 与后端 `MediaPath.MaxLength` 对齐（所有站内媒体地址列的最小长度上限） */
 export const MEDIA_PATH_MAX_LENGTH = 200
 /** 与后端 `MediaPath.OwnedPrefix` 对齐 */

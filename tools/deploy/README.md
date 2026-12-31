@@ -4,7 +4,10 @@
 > （deploy 作业 `timeout-minutes: 15`、`appleboy/ssh-action` 默认 `command_timeout: 10m`），见 §3.1。
 > 2026-12-31 本地改动（尚未发布）：移除文章级 SEO 字段并接入 Phase 3 运维/安全数据源；四表随应用启动迁移自动创建，
 > 无需新表初始化；无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR → WebApi 内部上报；
-> `/api/internal/` 仅容器内网可达（Nginx 公网返回 404）。详见 [../../docs/阶段二交付说明.md](../../docs/阶段二交付说明.md) §14。
+> `/api/internal/` 仅容器内网可达（Nginx 公网返回 404）。
+> 同日移除 RSS（`/rss.xml` 端点与 Nginx 路由，保留 `/sitemap.xml`、`/robots.txt`）与站长验证码；
+> 新迁移 `20261231101444_RemoveSiteVerificationConfigs` 随应用启动自动清理 `SiteConfigs` 中的旧验证码配置行
+> （不可逆，`Down` 为空操作），无需手工执行 SQL；SEO 页签布局同步调整。详见 [../../docs/阶段二交付说明.md](../../docs/阶段二交付说明.md) §14、§15。
 
 一个入口，五个命令。本地 `build`，服务器 `init` / `update` / `https` / `status`。
 
@@ -124,7 +127,7 @@ bash tools/deploy/deploy.sh update <完整 sha> --check
 失败时 `.env` 不会写入半成品镜像变量 —— 脚本先拉取成功，再改 `WEBAPI_IMAGE` / `NGINX_IMAGE` / `SSR_IMAGE`；
 缺失的分析/SSR 令牌会在拉取前补齐并保留。
 
-应用启动时自动执行 EF 迁移：Phase 3 四表（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）随迁移自动创建，**无需新表初始化或额外部署步骤**；同时删除文章级 SEO 列（`Posts.SeoTitle`/`MetaDescription`/`OgImage`）。无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于 SSR 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`），Nginx 公网对 `/api/internal/` 一律返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。
+应用启动时自动执行 EF 迁移：Phase 3 四表（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）随迁移自动创建，**无需新表初始化或额外部署步骤**；同时删除文章级 SEO 列（`Posts.SeoTitle`/`MetaDescription`/`OgImage`）；`20261231101444_RemoveSiteVerificationConfigs` 删除 `SiteConfigs` 中的三个站长验证码旧键行（不可逆，`Down` 为空操作）。无新增必填环境变量；`SSR_INTERNAL_TOKEN` 同时用于 SSR 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`），Nginx 公网对 `/api/internal/` 一律返回 404，SSR 通过容器内网 `http://webapi:8080` 上报。RSS 端点与 Nginx `location = /rss.xml` 已移除，`/sitemap.xml` 与 `/robots.txt` 保留。
 
 ### 3.1 大镜像/慢网络：自动部署的 10 分钟拉取上限
 
@@ -190,7 +193,7 @@ bash tools/deploy/deploy.sh update <上一个 sha>
 
 ⚠️ **只回滚应用，不回滚数据库结构。** 应用启动时会自动跑 EF 迁移，而旧镜像不会把表结构改回去。
 本项目**没有备份功能**（个人项目，刻意不做）：表结构变更只能自己想清楚再上，出问题手工处理。
-Phase 3 四表与文章级 SEO 列移除同样只向前迁移；四表由启动迁移自动创建，无需人工建表。
+Phase 3 四表与文章级 SEO 列移除同样只向前迁移；四表由启动迁移自动创建，无需人工建表；`RemoveSiteVerificationConfigs` 删除的旧验证码配置行不会回滚恢复。
 
 用本地打包路径部署的，还可以用时间戳 tag 回滚（三个镜像一起回滚，保持版本兼容）：
 

@@ -191,7 +191,7 @@ namespace Blog.Infrastructure.Persistence.Repositories
                 .FirstOrDefaultAsync(cancellationToken);
         }
 
-        /// <summary>sitemap/RSS 用的已发布文章（不含正文；草稿/软删被过滤）</summary>
+        /// <summary>sitemap 用的已发布文章（不含正文；草稿/软删被过滤）</summary>
         public async Task<List<SeoPostEntryDto>> GetPublishedForSeoAsync(int? take, CancellationToken cancellationToken = default)
         {
             IQueryable<SeoPostEntryDto> query = _context.Posts

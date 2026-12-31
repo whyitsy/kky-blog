@@ -210,7 +210,7 @@ try
     builder.Services.AddInfrastructure(builder.Configuration);
 
     // ---------------------------------------------------------------- 规范域名（SEO）
-    // 公开 SEO 端点（sitemap/robots/rss）与后续 SSR 使用的规范域名来自配置 Site:PublicBaseUrl，
+    // 公开 SEO 端点（sitemap/robots）与后续 SSR 使用的规范域名来自配置 Site:PublicBaseUrl，
     // 不存数据库、不硬编码生产域名：
     //   - 开发环境缺省 http://localhost:8080；
     //   - 非开发环境必须显式配置（Site__PublicBaseUrl），缺失/非法直接拒绝启动，

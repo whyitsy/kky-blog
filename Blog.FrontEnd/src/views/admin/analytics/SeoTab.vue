@@ -43,24 +43,43 @@ function fmtDate(iso: string | null): string {
   return formatDateTimeInZone(iso, localZone)
 }
 
-const postKpis = computed(() => {
+const seoKpis = computed(() => {
   const p = data.value?.posts
-  if (!p) return []
+  const t = data.value?.taxonomies
+  if (!p || !t) return []
   const tone = (count: number): 'warning' | 'success' => (count > 0 ? 'warning' : 'success')
   return [
     {
-      key: 'published',
+      key: 'posts',
       label: '已发布文章',
       value: formatNumber(p.publishedCount),
-      hint: '只检查已发布且未软删的文章；草稿不纳入 SEO 完整度。',
-      tone: 'default' as const,
+      note: `占位 slug 待回填 ${formatNumber(p.fallbackSlugCount)} 篇`,
+      hint: '共统计已发布且未软删的文章（草稿不计）；占位 slug 指仍为自动生成形态（post-xxxx）的 URL。可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
+      tone: tone(p.fallbackSlugCount),
     },
     {
-      key: 'slug',
-      label: '占位 slug 待回填',
-      value: formatNumber(p.fallbackSlugCount),
-      hint: '统计 slug 仍为迁移/自动生成的占位形态（如 post-0123456789ab，可带 -2 等后缀）的已发布文章。占位 slug 可在「网站配置」页用 DeepSeek 回填，回填后旧占位 URL 不保留（无 SlugHistory）。',
-      tone: tone(p.fallbackSlugCount),
+      key: 'categories',
+      label: '分类',
+      value: formatNumber(t.categoryCount),
+      note: `占位 slug 待回填 ${formatNumber(t.categoriesFallbackSlug)} 个`,
+      hint: '分类总数为当前未软删分类数；占位 slug 指仍为 category-xxxx 自动生成形态的分类。可在「网站配置」页用 DeepSeek 回填。',
+      tone: tone(t.categoriesFallbackSlug),
+    },
+    {
+      key: 'tags',
+      label: '标签',
+      value: formatNumber(t.tagCount),
+      note: `占位 slug 待回填 ${formatNumber(t.tagsFallbackSlug)} 个`,
+      hint: '标签总数为当前未软删标签数；占位 slug 指仍为 tag-xxxx 自动生成形态的标签。可在「网站配置」页用 DeepSeek 回填。',
+      tone: tone(t.tagsFallbackSlug),
+    },
+    {
+      key: 'collections',
+      label: '专栏',
+      value: formatNumber(t.collectionCount),
+      note: `缺 slug ${formatNumber(t.collectionsMissingSlug)} 个`,
+      hint: '专栏没有自动 fallback，按 slug 缺失检查（数据库 NOT NULL，正常应为 0）。',
+      tone: tone(t.collectionsMissingSlug),
     },
   ]
 })
@@ -100,50 +119,21 @@ const siteStatuses = computed(() => {
   return [
     { key: 'description', label: '站点描述', configured: s.siteDescriptionConfigured },
     { key: 'og', label: '站点默认 OG 图', configured: s.defaultOgImageConfigured },
-    { key: 'google', label: 'Google 站长验证码', configured: s.verificationGoogleConfigured },
-    { key: 'bing', label: 'Bing 站长验证码', configured: s.verificationBingConfigured },
-    { key: 'baidu', label: '百度站长验证码', configured: s.verificationBaiduConfigured },
   ]
 })
 
-const taxonomyRows = computed(() => {
+const taxonomyIssueRows = computed(() => {
   const t = data.value?.taxonomies
   if (!t) return []
-  return [
-    {
-      kind: '分类',
-      total: t.categoryCount,
-      fallback: t.categoriesFallbackSlug,
-      rows: t.categoriesFallbackSlugList,
-    },
-    {
-      kind: '标签',
-      total: t.tagCount,
-      fallback: t.tagsFallbackSlug,
-      rows: t.tagsFallbackSlugList,
-    },
-    {
-      kind: '专栏',
-      total: t.collectionCount,
-      missing: t.collectionsMissingSlug,
-      rows: t.collectionsMissingSlugList,
-    },
-  ]
-})
-const taxonomySlugRows = computed(() => taxonomyRows.value.filter((t) => 'fallback' in t))
-const collectionSlugRows = computed(() => taxonomyRows.value.filter((t) => 'missing' in t))
-const taxonomyIssueRows = computed(() => {
   const list: { kind: string; name: string; slug: string; issue: string }[] = []
-  for (const t of taxonomySlugRows.value) {
-    if (!('fallback' in t)) continue
-    for (const item of t.rows) {
-      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '占位 slug' })
-    }
+  for (const item of t.categoriesFallbackSlugList) {
+    list.push({ kind: '分类', name: item.name, slug: item.slug || '—', issue: '占位 slug' })
   }
-  for (const t of collectionSlugRows.value) {
-    for (const item of t.rows) {
-      list.push({ kind: t.kind, name: item.name, slug: item.slug || '—', issue: '缺 slug' })
-    }
+  for (const item of t.tagsFallbackSlugList) {
+    list.push({ kind: '标签', name: item.name, slug: item.slug || '—', issue: '占位 slug' })
+  }
+  for (const item of t.collectionsMissingSlugList) {
+    list.push({ kind: '专栏', name: item.name, slug: item.slug || '—', issue: '缺 slug' })
   }
   return list as unknown as Record<string, unknown>[]
 })
@@ -153,32 +143,6 @@ const taxonomyColumns = [
   { key: 'slug', label: '当前 slug' },
   { key: 'issue', label: '问题' },
 ]
-const taxonomySummaryColumns = [
-  { key: 'kind', label: '类型' },
-  { key: 'total', label: '总数', align: 'right' as const },
-  { key: 'fallback', label: '占位 slug', align: 'right' as const },
-]
-const collectionSummaryColumns = [
-  { key: 'kind', label: '类型' },
-  { key: 'total', label: '总数', align: 'right' as const },
-  { key: 'missing', label: '缺 slug', align: 'right' as const },
-]
-const taxonomySummaryRows = computed(
-  () =>
-    taxonomySlugRows.value.map((t) => ({
-      kind: t.kind,
-      total: t.total,
-      fallback: 'fallback' in t ? t.fallback : 0,
-    })) as Record<string, unknown>[],
-)
-const collectionSummaryRows = computed(
-  () =>
-    collectionSlugRows.value.map((t) => ({
-      kind: t.kind,
-      total: t.total,
-      missing: 'missing' in t ? t.missing : 0,
-    })) as Record<string, unknown>[],
-)
 const taxonomyIssueCount = computed(() => {
   const t = data.value?.taxonomies
   if (!t) return 0
@@ -237,7 +201,7 @@ const seoRouteColumns = [
 
     <div v-else-if="loading && !data" class="skeleton-wrap" aria-hidden="true">
       <div class="skeleton-kpi-row">
-        <span v-for="n in 2" :key="n" class="skeleton-kpi shimmer" />
+        <span v-for="n in 4" :key="n" class="skeleton-kpi shimmer" />
       </div>
       <span class="skeleton-block shimmer" />
     </div>
@@ -249,7 +213,7 @@ const seoRouteColumns = [
       </div>
 
       <div class="banner banner-info seo-scope-note" role="note">
-        <strong>站内 SEO 数据</strong>：只统计本站文章占位 slug、分类/标签/专栏 slug、站点 SEO 配置状态、sitemap/robots/rss 状态与 SSR 路由事件（301/404/410）。
+        <strong>站内 SEO 数据</strong>：只统计本站文章占位 slug、分类/标签/专栏 slug、站点 SEO 配置状态、sitemap/robots 状态与 SSR 路由事件（301/404/410）。
         按裁定 B14，<strong>未接入 Search Console / Bing / 百度的自动数据</strong>，本页不展示展示量、点击、CTR 或排名，也没有 GSC 图表。
       </div>
 
@@ -269,8 +233,8 @@ const seoRouteColumns = [
           <div>
             <h2 id="seo-site-title" class="panel-title">站点 SEO 配置</h2>
             <p class="panel-hint">
-              站点名称「{{ data.site.siteName }}」；只返回是否已配置，不回显验证码内容。
-              <RouterLink class="link" to="/admin/site">去「网站配置」完善站点描述/默认 OG 图/站长验证</RouterLink>
+              站点名称「{{ data.site.siteName }}」；只返回是否已配置。
+              <RouterLink class="link" to="/admin/site">去「网站配置」完善站点描述/默认 OG 图</RouterLink>
             </p>
           </div>
         </div>
@@ -288,7 +252,7 @@ const seoRouteColumns = [
         <section class="panel" aria-labelledby="seo-links-title">
           <div class="panel-head">
             <div>
-              <h2 id="seo-links-title" class="panel-title">sitemap / robots / RSS</h2>
+              <h2 id="seo-links-title" class="panel-title">sitemap / robots</h2>
               <p class="panel-hint">
                 公开端点为匿名访问、由 WebApi 动态生成；规范域名
                 {{ data.links.siteBaseUrl || '未配置（显示站内路径）' }}。
@@ -303,10 +267,6 @@ const seoRouteColumns = [
             <li>
               <span class="link-label">robots</span>
               <a class="link mono" :href="data.links.robots" target="_blank" rel="noopener noreferrer">{{ data.links.robots }}</a>
-            </li>
-            <li>
-              <span class="link-label">RSS</span>
-              <a class="link mono" :href="data.links.rss" target="_blank" rel="noopener noreferrer">{{ data.links.rss }}</a>
             </li>
           </ul>
           <p class="panel-hint">
@@ -368,10 +328,11 @@ const seoRouteColumns = [
 
       <div class="kpi-grid">
         <KpiCard
-          v-for="card in postKpis"
+          v-for="card in seoKpis"
           :key="card.key"
           :label="card.label"
           :value="card.value"
+          :note="card.note"
           :hint="card.hint"
           :tone="card.tone"
         />
@@ -413,13 +374,13 @@ const seoRouteColumns = [
         </section>
       </div>
 
-      <section class="panel" aria-labelledby="seo-taxonomy-title">
+      <section v-if="taxonomyIssueCount > 0" class="panel" aria-labelledby="seo-taxonomy-title">
         <div class="panel-head">
           <div>
             <h2 id="seo-taxonomy-title" class="panel-title">
-              分类 / 标签占位 slug · 专栏缺 slug
-              <span class="badge badge-pill" :class="taxonomyIssueCount === 0 ? 'badge-success' : 'badge-warning'">
-                {{ taxonomyIssueCount === 0 ? '全部完整' : `待处理 ${taxonomyIssueCount} 个` }}
+              分类 / 标签占位 slug · 专栏缺 slug 明细
+              <span class="badge badge-pill badge-warning">
+                待处理 {{ taxonomyIssueCount }} 个
               </span>
             </h2>
             <p class="panel-hint">
@@ -428,21 +389,6 @@ const seoRouteColumns = [
           </div>
         </div>
         <DataTable
-          :columns="taxonomySummaryColumns"
-          :rows="taxonomySummaryRows"
-          caption="分类 / 标签：占位 slug（待回填）"
-          empty-text="暂无分类/标签"
-        />
-        <DataTable
-          class="taxonomy-collection-table"
-          :columns="collectionSummaryColumns"
-          :rows="collectionSummaryRows"
-          caption="专栏：缺 slug（没有自动 fallback）"
-          empty-text="暂无专栏"
-        />
-        <DataTable
-          v-if="taxonomyIssueCount > 0"
-          class="taxonomy-missing-table"
           :columns="taxonomyColumns"
           :rows="taxonomyIssueRows"
           caption="占位 slug / 缺 slug 明细"
@@ -451,7 +397,7 @@ const seoRouteColumns = [
       </section>
 
       <p class="analytics-note">
-        说明：本页只读站内 slug 统计、站点 SEO 配置状态与公开 sitemap 统计；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
+        说明：本页只读站内 slug 统计、站点 SEO 配置状态、公开 sitemap 统计与 SSR 路由事件；GSC/Bing/百度站长平台的展示、点击、CTR、排名与索引覆盖属于外部数据，按裁定不接入，也不使用假数据替代。
       </p>
     </template>
   </div>
@@ -473,16 +419,6 @@ const seoRouteColumns = [
 @media (min-width: 1280px) {
   .kpi-grid {
     grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-@media (min-width: 1700px) {
-  .kpi-grid {
-    grid-template-columns: repeat(5, minmax(0, 1fr));
-  }
-}
-@media (min-width: 2300px) {
-  .kpi-grid {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
   }
 }
 .analytics-grid {
@@ -618,12 +554,6 @@ const seoRouteColumns = [
   font-weight: 700;
   color: var(--text-strong);
   font-variant-numeric: tabular-nums;
-}
-.taxonomy-missing-table {
-  margin-top: var(--space-3);
-}
-.taxonomy-collection-table {
-  margin-top: var(--space-3);
 }
 .banner {
   display: flex;

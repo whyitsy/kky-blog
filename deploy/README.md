@@ -14,7 +14,11 @@
 > **2026-12-31 补充**：移除文章级 SEO 字段并接入 Phase 3 运维/安全数据源（`RequestMetrics`/`SecurityEvents`/`SeoRouteEvents`/`AuditLogs`）；
 > 四表随应用启动 `Database.Migrate()` 自动创建，**无需新表初始化脚本或额外部署步骤**；无新增必填环境变量；
 > `SSR_INTERNAL_TOKEN` 同时用于公开只读限流豁免与 SSR → WebApi 内部上报（`/api/internal/request-metrics`、`/api/internal/seo-route-events`）；
-> `/api/internal/` 仅容器内网可达（Nginx 公网一律 404）。该批改动尚未发布，详见 [../docs/阶段二交付说明.md](../docs/阶段二交付说明.md) §14 与 [../docs/分析后端接口契约.md](../docs/分析后端接口契约.md) §7。
+> `/api/internal/` 仅容器内网可达（Nginx 公网一律 404）。
+> 同日移除 RSS 与站长验证码：删除 `/rss.xml` 端点与 Nginx `location = /rss.xml`（保留 `/sitemap.xml`、`/robots.txt`），
+> 删除 `SiteVerificationGoogle/Bing/Baidu` 配置与验证 meta 输出；新增迁移 `20261231101444_RemoveSiteVerificationConfigs`
+> 随应用启动自动清理 `SiteConfigs` 中的三个旧验证码配置行（不可逆，`Down` 为空操作），**无需手工 SQL**；SEO 页签布局同步调整。
+> 该批改动尚未发布，详见 [../docs/阶段二交付说明.md](../docs/阶段二交付说明.md) §14、§15 与 [../docs/分析后端接口契约.md](../docs/分析后端接口契约.md) §7。
 
 本目录放**部署期**需要的产物（镜像定义、站点配置）。
 它不属于任何 .NET 工程，因此不参与 `dotnet build`。
@@ -224,7 +228,7 @@ docker rm pgsql-old
 |---|---|
 | `webapi.Dockerfile` | 后端镜像（多阶段：SDK 构建 → ASP.NET 运行时） |
 | `nginx.Dockerfile` | 前端构建（Node）→ Nginx 网关镜像（静态资源 + 后台 SPA fallback 副本） |
-| `nginx.conf` | Nginx 站点配置：公开页反代 SSR + 后台 SPA fallback + `/api`/SEO 端点反代 + `/api/internal/` 公网 404 + 静态资源 |
+| `nginx.conf` | Nginx 站点配置：公开页反代 SSR + 后台 SPA fallback + `/api`/SEO 端点反代（2026-12-31 起仅 `/sitemap.xml`、`/robots.txt`，`/rss.xml` 已移除）+ `/api/internal/` 公网 404 + 静态资源 |
 | `ssr.Dockerfile` | 公开页 SSR Node 镜像（Vite SSR 构建 + 生产依赖，非 root，256 MB 内存上限） |
 | `../docker-compose.yml` | 五服务编排：`nginx` / `ssr` / `webapi` / `pgsql` / `redis` —— 其中 **pgsql 与 redis 是第三方镜像（只拉不建）**，见 §1 |
 | `../.env.example` | 环境变量模板（**含密钥的真实 `.env` 不入库**） |

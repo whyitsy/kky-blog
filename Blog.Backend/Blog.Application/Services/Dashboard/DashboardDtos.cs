@@ -159,14 +159,11 @@ namespace Blog.Application.Services.Dashboard
         int CollectionsMissingSlug,
         IReadOnlyList<SeoSlugIssueDto> CollectionsMissingSlugList);
 
-    /// <summary>站点级 SEO 配置是否已填写（只返回布尔值，不回显验证码）</summary>
+    /// <summary>站点级 SEO 配置是否已填写（只返回布尔值）</summary>
     public sealed record SeoSiteSettingsDto(
         string SiteName,
         bool SiteDescriptionConfigured,
-        bool DefaultOgImageConfigured,
-        bool VerificationGoogleConfigured,
-        bool VerificationBingConfigured,
-        bool VerificationBaiduConfigured);
+        bool DefaultOgImageConfigured);
 
     /// <summary>sitemap 统计（与公开 /sitemap.xml 的公开规则一致，仅站内数据）</summary>
     public sealed record SitemapStatusDto(
@@ -179,7 +176,7 @@ namespace Blog.Application.Services.Dashboard
         DateTimeOffset? LastModified);
 
     /// <summary>公开 SEO 端点链接（规范域名未配置时退化为站内绝对路径）</summary>
-    public sealed record SeoLinksDto(string? SiteBaseUrl, string Sitemap, string Robots, string Rss);
+    public sealed record SeoLinksDto(string? SiteBaseUrl, string Sitemap, string Robots);
 
     /// <summary>SSR 失败/重定向记录（301/404/410；不含 query/IP/UA）</summary>
     public sealed record SeoRouteEventDto(
@@ -200,7 +197,7 @@ namespace Blog.Application.Services.Dashboard
         int RetentionDays);
 
     /// <summary>
-    /// SEO 页签：只展示站内 SEO 字段完整度 + 站点配置 + sitemap/robots/rss 状态。
+    /// SEO 页签：只展示站内 slug 占位统计 + 站点配置 + sitemap/robots 状态 + SSR 路由事件。
     /// 按裁定 B14 不接入 Search Console/Bing/百度自动数据，无外部流量/排名指标。
     /// </summary>
     public sealed record DashboardSeoDto(

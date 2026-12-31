@@ -15,9 +15,6 @@ namespace Blog.Application.Services.Site
         DateTimeOffset? FoundingDate,
         string? SiteDescription,
         string? SiteDefaultOgImage,
-        string? SiteVerificationGoogle,
-        string? SiteVerificationBing,
-        string? SiteVerificationBaidu,
         Dictionary<string, int> Versions
     );
 

@@ -334,17 +334,13 @@ namespace Blog.Application.Services.Dashboard
             var site = new SeoSiteSettingsDto(
                 config.SiteName,
                 !string.IsNullOrWhiteSpace(config.SiteDescription),
-                !string.IsNullOrWhiteSpace(config.SiteDefaultOgImage),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationGoogle),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationBing),
-                !string.IsNullOrWhiteSpace(config.SiteVerificationBaidu));
+                !string.IsNullOrWhiteSpace(config.SiteDefaultOgImage));
 
             var prefix = baseUrl ?? string.Empty;
             var links = new SeoLinksDto(
                 baseUrl,
                 $"{prefix}/sitemap.xml",
-                $"{prefix}/robots.txt",
-                $"{prefix}/rss.xml");
+                $"{prefix}/robots.txt");
 
             var seoRouteEvents = await _opsQuery.GetSeoRouteEventsAsync(
                 null, null, _options.SeoRouteEventsRetentionDays, 50, ct);

@@ -25,7 +25,7 @@ namespace Blog.Application.Interfaces
         /// </summary>
         Task<ArchivePageDto> GetArchivesPagedAsync(int page, int pageSize, CancellationToken cancellationToken = default);
 
-        /// <summary>已发布文章（sitemap 全量 / RSS 最近 N 篇；只含公开字段）</summary>
+        /// <summary>已发布文章（sitemap 全量；只含公开字段）</summary>
         Task<List<SeoPostEntryDto>> GetPublishedForSeoAsync(int? take, CancellationToken cancellationToken = default);
 
         /// <summary>仍为 fallback 形态的 slug 回填候选（查询侧过滤软删；是否 fallback 由应用层按规则判断）</summary>

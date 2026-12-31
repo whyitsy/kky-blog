@@ -8,7 +8,7 @@
  *   3. 绝对 URL 一律来自调用方传入的 `SITE_PUBLIC_BASE_URL`（SSR 运行时 env；浏览器来自 SSR 注入的
  *      runtime state），绝不在这里回退 localhost；
  *   4. 不在标题/描述上做静默截断：文章摘要按原文输出；只有「正文纯文本自动回退」按 120 字派生；
- *   5. 不输出 SearchAction、meta keywords、外部平台数据；站长验证码只输出站点配置里的静态值。
+ *   5. 不输出 SearchAction、meta keywords、外部平台数据。
  */
 
 import type {
@@ -40,9 +40,6 @@ export interface SeoConfigInput {
   siteName?: string | null
   siteDescription?: string | null
   siteDefaultOgImage?: string | null
-  siteVerificationGoogle?: string | null
-  siteVerificationBing?: string | null
-  siteVerificationBaidu?: string | null
   socialLinks?: ReadonlyArray<{ name?: string; url: string; isVisible?: boolean }>
 }
 
@@ -116,8 +113,6 @@ export interface PageSeo {
   article?: SeoArticleInfo
   twitterCard: 'summary' | 'summary_large_image'
   jsonLd: Record<string, unknown>[]
-  rssUrl?: string
-  verification?: { google?: string; bing?: string; baidu?: string }
 }
 
 export interface HeadMetaEntry {
@@ -454,29 +449,17 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
   const siteDescription = clean(site.siteDescription) || siteName
   const baseUrl = normalizePublicBaseUrl(input.baseUrl)
   const defaultOgImage = resolveOgImageUrl(baseUrl, site.siteDefaultOgImage)
-  const rssUrl = baseUrl ? joinUrl(baseUrl, '/rss.xml') : undefined
-  const verification = {
-    google: clean(site.siteVerificationGoogle) || undefined,
-    bing: clean(site.siteVerificationBing) || undefined,
-    baidu: clean(site.siteVerificationBaidu) || undefined,
-  }
   const socialLinks = (site.socialLinks ?? [])
     .filter((link) => link.isVisible !== false && /^https?:\/\//i.test(clean(link.url)))
     .map((link) => clean(link.url))
   const sameAs = [...new Set(socialLinks)]
 
-  const common = (seo: Omit<PageSeo, 'ogTitle' | 'ogSiteName' | 'twitterCard' | 'verification'>) => {
-    const result: PageSeo = {
+  const common = (seo: Omit<PageSeo, 'ogTitle' | 'ogSiteName' | 'twitterCard'>): PageSeo => ({
       ...seo,
       ogTitle: seo.title,
       ogSiteName: siteName,
       twitterCard: seo.ogImage ? 'summary_large_image' : 'summary',
-    }
-    if (seo.pageKind !== 'private' && seo.pageKind !== 'error') {
-      result.verification = verification
-    }
-    return result
-  }
+    })
 
   const kind = input.kind
   switch (kind.kind) {
@@ -496,7 +479,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: defaultOgImage,
         jsonLd,
-        rssUrl,
       })
     }
 
@@ -529,7 +511,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
           tags: tags.length ? tags : undefined,
         },
         jsonLd,
-        rssUrl,
       })
     }
 
@@ -580,7 +561,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: defaultOgImage,
         jsonLd,
-        rssUrl,
       })
     }
 
@@ -602,7 +582,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: defaultOgImage,
         jsonLd: [],
-        rssUrl: hasContent ? rssUrl : undefined,
       })
     }
 
@@ -639,7 +618,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
           canonical,
           description,
         ),
-        rssUrl: hasContent ? rssUrl : undefined,
       })
     }
 
@@ -665,7 +643,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
             ...(canonical ? { url: canonical } : {}),
           },
         ],
-        rssUrl,
       })
     }
 
@@ -703,7 +680,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: defaultOgImage,
         jsonLd,
-        rssUrl,
       })
     }
 
@@ -724,7 +700,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: image,
         jsonLd: collectionJsonLd(detail, baseUrl, canonical, description),
-        rssUrl,
       })
     }
 
@@ -741,7 +716,6 @@ export function buildPageSeo(input: BuildSeoInput): PageSeo {
         ogUrl: canonical,
         ogImage: defaultOgImage,
         jsonLd: [],
-        rssUrl,
       })
     }
 
@@ -838,40 +812,10 @@ export function buildHeadEntries(seo: PageSeo): HeadEntries {
     })
   }
 
-  if (seo.verification?.google) {
-    meta.push({
-      key: 'google-site-verification',
-      name: 'google-site-verification',
-      content: seo.verification.google,
-    })
-  }
-  if (seo.verification?.bing) {
-    meta.push({
-      key: 'msvalidate.01',
-      name: 'msvalidate.01',
-      content: seo.verification.bing,
-    })
-  }
-  if (seo.verification?.baidu) {
-    meta.push({
-      key: 'baidu-site-verification',
-      name: 'baidu-site-verification',
-      content: seo.verification.baidu,
-    })
-  }
 
   const link: HeadLinkEntry[] = []
   if (seo.canonical) {
     link.push({ key: 'canonical', rel: 'canonical', href: seo.canonical })
-  }
-  if (seo.rssUrl) {
-    link.push({
-      key: 'rss',
-      rel: 'alternate',
-      type: 'application/rss+xml',
-      title: `${seo.ogSiteName} RSS`,
-      href: seo.rssUrl,
-    })
   }
 
   const script: HeadScriptEntry[] = seo.jsonLd.map((entry, index) => ({

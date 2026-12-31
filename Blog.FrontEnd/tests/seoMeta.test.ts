@@ -23,9 +23,6 @@ const SITE = {
   siteName: '测试站点',
   siteDescription: '站点描述',
   siteDefaultOgImage: '/api/files/default-og.png',
-  siteVerificationGoogle: 'g-token',
-  siteVerificationBing: 'b-token',
-  siteVerificationBaidu: 'baidu-token',
   socialLinks: [
     { name: 'GitHub', url: 'https://github.com/example', isVisible: true },
     { name: '隐藏', url: 'https://hidden.example', isVisible: false },
@@ -76,7 +73,6 @@ test('首页：站点名/描述、canonical、WebSite+Person、无 SearchAction'
   assert.equal(seo.robots, ROBOTS_INDEX)
   assert.equal(seo.ogType, 'website')
   assert.equal(seo.ogImage, 'https://www.kkynet.site/api/files/default-og.png')
-  assert.equal(seo.rssUrl, 'https://www.kkynet.site/rss.xml')
   const types = seo.jsonLd.map((item) => item['@type'])
   assert.deepEqual(types, ['WebSite', 'Person'])
   const website = seo.jsonLd[0] as Record<string, unknown>
@@ -100,7 +96,6 @@ test('首页无站点描述时回退站点名；无规范域名时不产出绝�
   assert.equal(seo.description, '只有名字')
   assert.equal(seo.canonical, undefined)
   assert.equal(seo.ogImage, undefined)
-  assert.equal(seo.rssUrl, undefined)
 })
 
 test('文章：标题使用文章标题、描述回退顺序、canonical、OG article', () => {
@@ -203,8 +198,6 @@ test('搜索页：noindex,follow、自 URL canonical、无描述/无 JSON-LD', (
   assert.equal(seo.ogDescription, undefined)
   assert.equal(seo.canonical, 'https://www.kkynet.site/posts?keyword=vue&page=2')
   assert.deepEqual(seo.jsonLd, [])
-  assert.equal(seo.rssUrl, undefined)
-  assert.equal(seo.verification?.google, 'g-token')
 })
 
 test('文章列表：index、分页自规范、CollectionPage + ItemList', () => {
@@ -246,7 +239,6 @@ test('分类/标签：有内容 index、空页 noindex,follow、CollectionPage/I
   assert.equal(empty.canonical, 'https://www.kkynet.site/categories/empty')
   const emptyTypes = empty.jsonLd.map((item) => item['@type'])
   assert.deepEqual(emptyTypes, ['CollectionPage', 'BreadcrumbList'])
-  assert.equal(empty.rssUrl, undefined)
 })
 
 test('标签墙/分类墙：空列表 noindex,follow', () => {
@@ -307,18 +299,15 @@ test('404/错误/私有页：noindex、无 canonical/JSON-LD', () => {
   assert.equal(notFound.robots, ROBOTS_NOINDEX)
   assert.equal(notFound.canonical, undefined)
   assert.deepEqual(notFound.jsonLd, [])
-  assert.equal(notFound.rssUrl, undefined)
 
   const error = buildPageSeo({ kind: { kind: 'error' }, site: SITE, baseUrl: BASE })
   assert.equal(error.robots, ROBOTS_PRIVATE)
-  assert.equal(error.verification, undefined)
 
   const priv = buildPageSeo({ kind: { kind: 'private', title: '登录' }, site: SITE, baseUrl: BASE })
   assert.equal(priv.title, '登录 - 测试站点')
   assert.equal(priv.robots, ROBOTS_PRIVATE)
   assert.equal(priv.canonical, undefined)
   assert.equal(priv.description, undefined)
-  assert.equal(priv.verification, undefined)
 })
 
 test('buildHeadEntries：输出唯一 title/meta/link/script，JSON-LD 已转义', () => {
@@ -332,12 +321,9 @@ test('buildHeadEntries：输出唯一 title/meta/link/script，JSON-LD 已转义
   assert.equal(metaByKey.get('og:url')?.content, seo.canonical)
   assert.equal(metaByKey.get('article:published_time')?.content, '2026-12-01T08:00:00+08:00')
   assert.equal(metaByKey.get('article:tag:0')?.content, 'Vue')
-  assert.equal(metaByKey.get('google-site-verification')?.content, 'g-token')
   assert.equal(metaByKey.get('keywords'), undefined)
   assert.equal(head.link.find((item) => item.rel === 'canonical')?.href, seo.canonical)
-  const rss = head.link.find((item) => item.rel === 'alternate')
-  assert.equal(rss?.href, 'https://www.kkynet.site/rss.xml')
-  assert.equal(rss?.type, 'application/rss+xml')
+  assert.equal(head.link.find((item) => item.rel === 'alternate'), undefined)
   assert.equal(head.script.length, 2)
   assert.ok(head.script.every((item) => item.type === 'application/ld+json'))
   assert.ok(head.script.every((item) => !item.innerHTML.includes('<')))

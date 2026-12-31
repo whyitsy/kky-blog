@@ -10,7 +10,7 @@ namespace Blog.Application.Services.Dashboard
         Task<DashboardContentDto> GetContentAsync(
             string? from, string? to, string? staleMonths, CancellationToken cancellationToken = default);
 
-        /// <summary>站内 SEO 状态（内容字段完整度、站点配置、sitemap/robots/rss 链接；无 GSC）</summary>
+        /// <summary>站内 SEO 状态（占位 slug 统计、站点配置、sitemap/robots 链接与 SSR 路由事件；无 GSC）</summary>
         Task<DashboardSeoDto> GetSeoAsync(CancellationToken cancellationToken = default);
 
         /// <summary>运维与安全页签的现有数据（采集管道健康 + 账号/作者/第三方绑定概览 + Phase 3 占位）</summary>

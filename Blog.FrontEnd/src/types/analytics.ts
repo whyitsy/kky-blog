@@ -4,7 +4,7 @@
  * 口径边界（与 docs/数据分析与图表方案.md §2.3 一致）：
  *  - PV/UV/会话/有效阅读/读完/搜索点击率来自第一方匿名事件聚合；
  *  - 内容页签的 `historicalViewCount` / `historicalViewTotal` 是旧口径 Posts.ViewCount；
- *  - SEO 只含站内字段与 sitemap/robots/rss 状态，不含 Search Console/Bing/百度数据；
+ *  - SEO 只含站内 slug 统计与 sitemap/robots 状态，不含 Search Console/Bing/百度数据；
  *  - ops 的 Phase 3 四项数据源（请求指标/安全事件/SSR 路由事件/操作审计）已接入，
  *    来自独立表，不伪造数据；安全事件仅 Admin 可见，完整 IP 不缓存。
  */
@@ -421,9 +421,6 @@ export interface SeoSiteSettingsDto {
   siteName: string
   siteDescriptionConfigured: boolean
   defaultOgImageConfigured: boolean
-  verificationGoogleConfigured: boolean
-  verificationBingConfigured: boolean
-  verificationBaiduConfigured: boolean
 }
 
 export interface SitemapStatusDto {
@@ -440,7 +437,6 @@ export interface SeoLinksDto {
   siteBaseUrl: string | null
   sitemap: string
   robots: string
-  rss: string
 }
 
 /** SSR 失败/重定向记录（301/404/410；不含 query/IP/UA） */

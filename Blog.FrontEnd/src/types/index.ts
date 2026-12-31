@@ -118,9 +118,6 @@ export const SiteConfigKey = {
   ContentBackground: 'ContentBackground',
   SiteDescription: 'SiteDescription',
   SiteDefaultOgImage: 'SiteDefaultOgImage',
-  SiteVerificationGoogle: 'SiteVerificationGoogle',
-  SiteVerificationBing: 'SiteVerificationBing',
-  SiteVerificationBaidu: 'SiteVerificationBaidu',
 } as const
 
 export type SiteConfigKeyValue = (typeof SiteConfigKey)[keyof typeof SiteConfigKey]
@@ -147,10 +144,6 @@ export interface SiteConfigDto {
   siteDescription: string | null
   /** 站点默认 OG 图（仅本站媒体地址；可空） */
   siteDefaultOgImage: string | null
-  /** 站长平台验证码（写入对应 meta 标签；可空） */
-  siteVerificationGoogle: string | null
-  siteVerificationBing: string | null
-  siteVerificationBaidu: string | null
   /** 各配置项当前的乐观锁版本号（Key -> Version）；缺失的 Key 表示尚未创建，保存时版本号传 0 */
   versions: Record<string, number>
 }

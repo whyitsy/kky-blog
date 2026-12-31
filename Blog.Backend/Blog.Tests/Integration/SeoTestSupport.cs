@@ -47,9 +47,6 @@ public sealed record SeoSiteConfig(
     string SiteName,
     string? SiteDescription,
     string? SiteDefaultOgImage,
-    string? SiteVerificationGoogle,
-    string? SiteVerificationBing,
-    string? SiteVerificationBaidu,
     DateTimeOffset? FoundingDate,
     Dictionary<string, int> Versions);
 

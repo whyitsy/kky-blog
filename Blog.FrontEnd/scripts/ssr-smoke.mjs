@@ -148,9 +148,6 @@ const siteConfig = {
   foundingDate: '2024-01-01T00:00:00+08:00',
   siteDescription: '用于 SSR 冒烟测试的站点描述。',
   siteDefaultOgImage: '/api/files/default-og.png',
-  siteVerificationGoogle: 'google-verify-token',
-  siteVerificationBing: 'bing-verify-token',
-  siteVerificationBaidu: 'baidu-verify-token',
   versions: {},
 }
 
@@ -515,9 +512,6 @@ try {
       assert.equal(metaContent(html, 'property', 'og:site_name'), 'Smoke Blog')
       assert.equal(metaContent(html, 'property', 'og:image'), 'https://www.kkynet.site/api/files/default-og.png')
       assert.equal(metaContent(html, 'name', 'twitter:card'), 'summary_large_image')
-      assert.equal(metaContent(html, 'name', 'google-site-verification'), 'google-verify-token')
-      assert.equal(metaContent(html, 'name', 'msvalidate.01'), 'bing-verify-token')
-      assert.equal(metaContent(html, 'name', 'baidu-site-verification'), 'baidu-verify-token')
     })
     check('首页 WebSite + Person JSON-LD 且无 SearchAction', () => {
       const blocks = jsonLdBlocks(html)

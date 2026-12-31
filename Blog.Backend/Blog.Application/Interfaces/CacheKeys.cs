@@ -89,10 +89,8 @@ namespace Blog.Application.Interfaces
 
         // ---------------------------------------------------------------- seo
 
-        /// <summary>sitemap / RSS / robots 的缓存键包含规范域名：切换域名后不会读到旧链接</summary>
+        /// <summary>sitemap / robots 的缓存键包含规范域名：切换域名后不会读到旧链接</summary>
         public static string Sitemap(string baseUrl) => $"{SeoPrefix}sitemap:v{Version}:{Hash(baseUrl)}";
-
-        public static string Rss(string baseUrl) => $"{SeoPrefix}rss:v{Version}:{Hash(baseUrl)}";
 
         public static string Robots(string baseUrl) => $"{SeoPrefix}robots:v{Version}:{Hash(baseUrl)}";
 

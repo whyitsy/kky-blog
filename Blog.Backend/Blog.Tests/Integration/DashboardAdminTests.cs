@@ -362,9 +362,6 @@ public sealed class DashboardAdminTests
         // 站点级 SEO 配置：全部填写
         await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDescription", $"看板SEO站点描述-{suffix}");
         await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteDefaultOgImage", SeoTestSupport.GoodOgImageUrl);
-        await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationGoogle", $"google-{suffix}");
-        await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBing", $"bing-{suffix}");
-        await SeoTestSupport.PutSiteConfigAsync(_api, admin, "SiteVerificationBaidu", $"baidu-{suffix}");
 
         var filled = await SeoTestSupport.CreatePostAsync(
             _api, admin, publish: true, slug: $"dash-seo-filled-{suffix}");
@@ -458,9 +455,6 @@ public sealed class DashboardAdminTests
         // ---- 站点级配置
         Assert.True(data.Site.SiteDescriptionConfigured);
         Assert.True(data.Site.DefaultOgImageConfigured);
-        Assert.True(data.Site.VerificationGoogleConfigured);
-        Assert.True(data.Site.VerificationBingConfigured);
-        Assert.True(data.Site.VerificationBaiduConfigured);
         Assert.False(string.IsNullOrWhiteSpace(data.Site.SiteName));
 
         // ---- 链接与 sitemap 统计（与公开 /sitemap.xml 完全一致）
@@ -468,7 +462,6 @@ public sealed class DashboardAdminTests
         Assert.Equal(baseUrl, data.Links.SiteBaseUrl);
         Assert.Equal($"{baseUrl}/sitemap.xml", data.Links.Sitemap);
         Assert.Equal($"{baseUrl}/robots.txt", data.Links.Robots);
-        Assert.Equal($"{baseUrl}/rss.xml", data.Links.Rss);
 
         using var client = _fixture.CreateClient();
         var sitemapResponse = await client.GetAsync("/sitemap.xml");
@@ -783,10 +776,7 @@ public sealed record SeoSlugAuditResponse(
 public sealed record SeoSiteSettingsResponse(
     string SiteName,
     bool SiteDescriptionConfigured,
-    bool DefaultOgImageConfigured,
-    bool VerificationGoogleConfigured,
-    bool VerificationBingConfigured,
-    bool VerificationBaiduConfigured);
+    bool DefaultOgImageConfigured);
 
 public sealed record SitemapResponse(
     int UrlCount,
@@ -797,7 +787,7 @@ public sealed record SitemapResponse(
     int PostUrlCount,
     DateTimeOffset? LastModified);
 
-public sealed record SeoLinksResponse(string? SiteBaseUrl, string Sitemap, string Robots, string Rss);
+public sealed record SeoLinksResponse(string? SiteBaseUrl, string Sitemap, string Robots);
 
 public sealed record SeoRouteEventResponse(
     long Id,
